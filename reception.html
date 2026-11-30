@@ -1212,7 +1212,7 @@ async function renderAcc(){
       <b style="direction:ltr">${perfVal(p)}$</b></div>`).join("") || `<p class="muted">ما انباع عطر</p>`) +
     head(`مصاريف (${exps.length})`) +
     (exps.map(p => `<div class="cust-row" style="cursor:pointer" onclick="openPay('${p.id}')">
-      <div><b>${p.what || "مصروف"}</b><span class="muted">${tm(p)}${p.note ? " · " + p.note : ""}</span></div>
+      <div><b>${p.what || "مصروف"}${+p.qty > 1 ? " ×" + p.qty : ""}</b><span class="muted">${tm(p)}${p.note ? " · " + p.note : ""}</span></div>
       <b style="direction:ltr;color:var(--neg)">−${fmt(+p.amount)}</b></div>`).join("") || `<p class="muted">ما في مصاريف</p>`);
 }
 
@@ -1248,7 +1248,7 @@ function buildReport(prev){
   }
   if (A.exps.length){
     L.push({ k: "h", r: "مصاريف" });
-    A.exps.forEach(p => L.push({ k: "row", r: `${p.what || "مصروف"}${p.note ? " — " + p.note : ""}`, l: "−" + fmt(+p.amount), neg: true }));
+    A.exps.forEach(p => L.push({ k: "row", r: `${p.what || "مصروف"}${+p.qty > 1 ? " ×" + p.qty : ""}${p.note ? " — " + p.note : ""}`, l: "−" + fmt(+p.amount), neg: true }));
     L.push({ k: "gap" });
   }
   L.push({ k: "h", r: "الخلاصة" });
@@ -1369,7 +1369,7 @@ function openExpInfo(){
     <h3>مصاريف ${AR_DAYS[curDate.getDay()]} ${curDate.getDate()}/${curDate.getMonth()+1}</h3>
     <div class="cust-row" style="background:var(--cream);border-radius:12px;padding:12px 14px;margin-bottom:8px"><b>المجموع (${list.length})</b><b style="direction:ltr">${fmt(A.expSum)}</b></div>
     ${list.length ? list.map(p => `<div class="cust-row" style="cursor:pointer" onclick="openPay('${p.id}')">
-        <div><b>${p.what || "مصروف"}</b><span class="muted">${tm(p)}${p.note ? " · " + p.note : ""}</span></div>
+        <div><b>${p.what || "مصروف"}${+p.qty > 1 ? " ×" + p.qty : ""}</b><span class="muted">${tm(p)}${p.note ? " · " + p.note : ""}</span></div>
         <b style="direction:ltr;color:var(--neg)">−${fmt(+p.amount || 0)}</b></div>`).join("")
       : `<p class="muted" style="padding:10px 0">ما في مصاريف هاليوم</p>`}
     <button class="btn" onclick="closeOv('bookOv');openPay(null,'expense')">+ مصروف جديد</button>
@@ -1523,7 +1523,11 @@ function openPay(id, kind){
     html = `<h3>${p ? "تعديل مصروف" : "مصروف"} — ${dayTxt}</h3>
       <div class="frow"><label>نوع المصروف</label><div class="chips" id="payCats">${EXP_CATS.map(c =>
         `<button class="chip ${payState.cat === c.name ? "on" : ""}" onclick="payCat(this)">${c.name}</button>`).join("")}</div></div>
-      <div class="frow"><label>المبلغ (ل.س)</label><input id="payAmount" inputmode="numeric" value="${p ? +p.amount : ""}" placeholder="مثلاً 30000"></div>
+      <div class="frow time-pair">
+        <div><label>المبلغ — المجموع (ل.س)</label><input id="payAmount" inputmode="numeric" value="${p ? +p.amount : ""}" placeholder="مثلاً 30000"></div>
+        <div><label>العدد (للبضاعة: كم قطعة)</label><div style="display:flex;gap:8px;align-items:center;height:46px">
+          <button class="chip" onclick="expQty(-1)">−</button><b id="payQty" style="min-width:34px;text-align:center;font-size:1.1rem">${p ? (+p.qty || 1) : 1}</b><button class="chip" onclick="expQty(1)">+</button></div></div>
+      </div>
       <div class="frow"><label>شو المصروف</label><input id="payNote" value="${esc(p && p.note)}" placeholder="معطر · فطور · محارم..."></div>` + foot("سجّل المصروف");
   } else {
     html = `<h3>${p ? "تعديل دفعة" : "دفعة بلا موعد"} — ${dayTxt}</h3>
@@ -1586,6 +1590,8 @@ function payOther(el){
   const w = document.getElementById("payWhat");
   if (w) { if (payState.kind !== "service") { w.value = ""; ["payAmount", "payCost"].forEach(i => { const f = document.getElementById(i); if (f) f.value = ""; }); prodLive(); } w.focus(); }
 }
+// عدد المصروف (مثلاً كم علبة كيرلي انشرت) — المبلغ بيضل المجموع، ما بيتضرب
+function expQty(d){ const el = document.getElementById("payQty"); el.textContent = Math.max(1, (+el.textContent || 1) + d); }
 function payQty(d){
   const el = document.getElementById("payQty"), old = +el.textContent || 1, q = Math.max(1, old + d);
   // إذا المبلغ معدّل يدوي منحسب سعر الحبة منو، لحتى ما يضيع التعديل
@@ -1620,7 +1626,7 @@ async function savePay(){
       cost: payState.kind === "perfume" ? null : numVal("payCost"), qty: +document.getElementById("payQty").textContent || 1, customer_name: val("payName"), phone: val("payPhone") };
   } else if (payState.kind === "expense"){
     if (!payState.cat) return toast("اختاري نوع المصروف");
-    row = { kind: "expense", barber_id: null, what: payState.cat, amount, note: val("payNote") };
+    row = { kind: "expense", barber_id: null, what: payState.cat, amount, qty: +((document.getElementById("payQty") || {}).textContent) || 1, note: val("payNote") };
   } else {
     if (!payState.barberSet) return toast("اختاري الحلاق (أو بلا حلاق)");
     row = { kind: "service", barber_id: payState.barber_id, what: val("payWhat"), amount, comm_rate: commPick, care_rate: carePick, customer_name: val("payName"), phone: val("payPhone") };

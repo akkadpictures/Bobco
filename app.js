@@ -451,6 +451,7 @@ async function submitBooking(){
   const code = 'BC-' + Math.floor(1000 + Math.random()*9000);
   const later = items.filter(noPriceOf);
   const laterNote = later.length ? ' · حساب ' + later.map(s => s.name).join(' و ') + ' لاحقاً' : '';
+  const hasProtein = later.length > 0, laterNames = later.map(s => s.name).join(' و ');
 
   const { data: inserted, error } = await db.from("bookings").insert({
     customer_name: name, phone,
@@ -463,8 +464,12 @@ async function submitBooking(){
     note: 'رمز الحجز: ' + code + laterNote
   }).select("id").single();
 
-  btn.disabled = false; btn.textContent = "ثبّت الحجز";
-  if(error){ console.error(error); return toast("صار خطأ، جرب مرة تانية"); }
+  btn.textContent = "ثبّت الحجز";
+  if(error){
+    btn.disabled = false; console.error(error);
+    if (error.code === "23505" || /duplicate|conflict/i.test(error.message || "")) return toast("هالموعد انحجز هلق — اختار وقت تاني");
+    return toast("صار خطأ، جرب مرة تانية");
+  }
 
   const b = BARBERS.find(x => x.id === state.barber);
   const barberName = b ? b.name : "";
@@ -473,12 +478,12 @@ async function submitBooking(){
   document.getElementById('confirmText').innerHTML =
     `أهلاً ${name}! لتثبيت موعدك مع <b>${barberName}</b> يوم <b>${fmtDate(state.date)}</b> الساعة <b>${arNum(state.slot)}</b><br>` +
     `${arNum(items.length)} خدمات · ${arNum(mins)} دقيقة · ${fmtSYP(sum)}` +
-    (hasProtein ? `<br><span style="opacity:.7">+ بروتين (الحساب لاحقاً)</span>` : '') +
+    (hasProtein ? `<br><span style="opacity:.7">+ ${laterNames} (الحساب لاحقاً)</span>` : '') +
     `<br><br><b style="color:var(--olive)">اضغط الزر الأخضر تحت لإرسال حجزك وتثبيته 👇</b>`;
   document.getElementById('confirmCode').textContent = code;
 
   const SHOP_WA = "971523177745"; // واتساب المحل (الإماراتي) — الرقم السوري للاتصال فقط
-  const proteinTxt = hasProtein ? `\nملاحظة: حساب البروتين لاحقاً` : '';
+  const proteinTxt = hasProtein ? `\nملاحظة: حساب ${laterNames} لاحقاً` : '';
   const detailsRaw =
     `حجز جديد — Bob & Co\n` +
     `رمز الحجز: ${code}\n` +
