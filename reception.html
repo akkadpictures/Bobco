@@ -1160,7 +1160,9 @@ async function renderAcc(){
   const other = rows.filter(r => !BARBERS.some(b => b.id === r.barber_id)), otherSum = other.reduce((s, r) => s + r.amount, 0);
   total += otherSum;
   const prodSum = sales.reduce((s, p) => s + (+p.amount || 0), 0), prodCost = sales.reduce((s, p) => s + (+p.cost || 0), 0);
-  const expSum = exps.reduce((s, p) => s + (+p.amount || 0), 0);
+  // مصروف كبير (راتب، بضاعة…) بيطلع من صندوق الشهر — ما بينقص صافي اليوم
+  const expDay = exps.filter(p => !p.big), expBig = exps.filter(p => p.big);
+  const expSum = expDay.reduce((s, p) => s + (+p.amount || 0), 0), bigSum = expBig.reduce((s, p) => s + (+p.amount || 0), 0);
   // الدرج بعملتين: اللي دفع حلاقتو دولار، مصاريه بالدولار مو بالسوري (بلا سعر صرف)
   const usdRows = rows.filter(r => r.usd > 0), usdSypOut = usdRows.reduce((s, r) => s + r.amount, 0);
   const perfUsdIn = perfs.filter(perfUsd).reduce((s, p) => s + (+p.usd || 0), 0);
@@ -1171,7 +1173,7 @@ async function renderAcc(){
     <div class="kcard"><div class="v">${fmt(total)}</div><div class="l">حلاقة وخدمات (${rows.length})</div></div>
     <div class="kcard"><div class="v">${fmt(toBarbers)}</div><div class="l">للحلاقين</div></div>
     <div class="kcard"><div class="v">${fmt(prodSum)}</div><div class="l">منتجات${prodSum ? " · ربح " + fmt(prodSum - prodCost) : ""}</div></div>
-    <div class="kcard" style="cursor:pointer" onclick="openExpInfo()"><div class="v">${fmt(expSum)}</div><div class="l">مصاريف${exps.length ? ` (${exps.length})` : ""} · اكبسي للتفصيل</div></div>
+    <div class="kcard" style="cursor:pointer" onclick="openExpInfo()"><div class="v">${fmt(expSum)}</div><div class="l">مصاريف${expDay.length ? ` (${expDay.length})` : ""}${bigSum ? ` · كبيرة من الصندوق ${fmt(bigSum)}` : ""} · اكبسي للتفصيل</div></div>
     <div class="kcard" style="background:#323723 var(--pat-green) 0 0/200% auto repeat-y;border-color:transparent"><div class="v" style="color:#fff;font-weight:700">${netTxt}</div><div class="l" style="color:#E9DFCC;opacity:1;font-weight:400">صافي الدرج${usdIn ? " (سوري + دولار)" : ""}</div></div>
     <div class="kcard" style="background:var(--cream);cursor:pointer" onclick="openPerfInfo()"><div class="v">${perfDol}$ <span style="font-size:.95rem;font-weight:700">(${perfQty} ${perfQty === 1 ? "قنينة" : "قناني"})</span></div>
       <div class="l">عطر بوب — داخل بالدرج · اكبسي للتفصيل</div></div>`;
@@ -1188,7 +1190,7 @@ async function renderAcc(){
   // نفس الزبون عند أكتر من حلاق واحد منهم لسا مفتوح — غالباً انحجزلو بمكانين وبقي واحد زيادة
   const dupOpen = real.filter(b => !(+b.amount > 0) && b.status !== "ما إجا" &&
     real.some(o => o.id !== b.id && o.barber_id !== b.barber_id && sameCust(o, String(b.customer_name || "").trim(), cleanPh(b.phone))));
-  ACC = { rows, per, other, otherSum, prods, perfs, exps, total, toBarbers, prodSum, prodCost, perfSum, perfDol, perfQty, perfTxt, perfAll, expSum, net, netTxt, usdIn, usdSypOut, unpaid: unpaid.length, open_, ghost,
+  ACC = { rows, per, other, otherSum, prods, perfs, exps, total, toBarbers, prodSum, prodCost, perfSum, perfDol, perfQty, perfTxt, perfAll, expSum, bigSum, net, netTxt, usdIn, usdSypOut, unpaid: unpaid.length, open_, ghost,
           count: PAYMENTS.find(p => kindOf(p) === "count") || null };
   const head = t => `<p style="font-weight:800;margin:16px 0 4px">${t}</p>`;
   const warnRow = (b, pill) => `<div class="cust-row" style="cursor:pointer" onclick="openAppt('${b.id}')"><div><b>${b.customer_name || "—"}</b><span class="muted">${b.booking_time} · ${bName(b.barber_id)} · ${svcNames(b) || ""}${+b.amount > 0 ? " · " + fmt(+b.amount) : ""}</span></div><span class="pill">${pill}</span></div>`;
@@ -1212,7 +1214,7 @@ async function renderAcc(){
       <b style="direction:ltr">${perfVal(p)}$</b></div>`).join("") || `<p class="muted">ما انباع عطر</p>`) +
     head(`مصاريف (${exps.length})`) +
     (exps.map(p => `<div class="cust-row" style="cursor:pointer" onclick="openPay('${p.id}')">
-      <div><b>${p.what || "مصروف"}${+p.qty > 1 ? " ×" + p.qty : ""}</b><span class="muted">${tm(p)}${p.note ? " · " + p.note : ""}</span></div>
+      <div><b>${p.what || "مصروف"}${+p.qty > 1 ? " ×" + p.qty : ""}${p.big ? ` <span class="pill">كبير</span>` : ""}</b><span class="muted">${tm(p)}${p.note ? " · " + p.note : ""}</span></div>
       <b style="direction:ltr;color:var(--neg)">−${fmt(+p.amount)}</b></div>`).join("") || `<p class="muted">ما في مصاريف</p>`);
 }
 
@@ -1248,7 +1250,7 @@ function buildReport(prev){
   }
   if (A.exps.length){
     L.push({ k: "h", r: "مصاريف" });
-    A.exps.forEach(p => L.push({ k: "row", r: `${p.what || "مصروف"}${+p.qty > 1 ? " ×" + p.qty : ""}${p.note ? " — " + p.note : ""}`, l: "−" + fmt(+p.amount), neg: true }));
+    A.exps.forEach(p => L.push({ k: "row", r: `${p.big ? "مصروف كبير · " : ""}${p.what || "مصروف"}${+p.qty > 1 ? " ×" + p.qty : ""}${p.note ? " — " + p.note : ""}`, l: "−" + fmt(+p.amount), neg: true }));
     L.push({ k: "gap" });
   }
   L.push({ k: "h", r: "الخلاصة" });
@@ -1259,11 +1261,13 @@ function buildReport(prev){
   if (A.perfSum) L.push({ k: "sum", r: "عطر (سوري)", l: fmt(A.perfSum) });
   if (A.usdSypOut) L.push({ k: "sum", r: "حلاقة انقبضت دولار (مو بالسوري)", l: "−" + fmt(A.usdSypOut) });
   L.push({ k: "big", r: "صافي اليوم (المتبقي)", l: A.netTxt });
+  if (A.bigSum) L.push({ k: "sum", r: "مصاريف كبيرة (من صندوق الشهر، مو من الصافي)", l: "−" + fmt(A.bigSum) });
   if (A.perfQty) L.push({ k: "sum", r: "كل اللي انباع لهلق", l: A.perfAll + " قنينة" });
   const cnt = A.count ? +A.count.amount : null, pv = prev ? +prev.amount : null;
-  if (pv !== null) L.push({ k: "sum", r: `صندوق ${prev.pay_date.slice(8)}/${prev.pay_date.slice(5, 7)} + صافي اليوم`, l: fmt(pv + A.net) });
+  if (pv !== null) L.push({ k: "sum", r: `صندوق ${prev.pay_date.slice(8)}/${prev.pay_date.slice(5, 7)} + صافي اليوم${A.bigSum ? " − الكبيرة" : ""}`, l: fmt(pv + A.net - (A.bigSum || 0)) });
   if (cnt !== null) L.push({ k: "big", r: "صندوق الحلاقة (عدّ الدرج)", l: fmt(cnt) });
-  if (cnt !== null && pv !== null && cnt !== pv + A.net) L.push({ k: "sum", r: "فرق العدّ عن المتوقع", l: (cnt - pv - A.net > 0 ? "+" : "−") + fmt(Math.abs(cnt - pv - A.net)), neg: true });
+  const exp_ = pv !== null ? pv + A.net - (A.bigSum || 0) : null;
+  if (cnt !== null && exp_ !== null && cnt !== exp_) L.push({ k: "sum", r: "فرق العدّ عن المتوقع", l: (cnt - exp_ > 0 ? "+" : "−") + fmt(Math.abs(cnt - exp_)), neg: true });
   if (A.unpaid) L.push({ k: "note", r: `تنبيه: ${A.unpaid} موعد خلص وما تسجّل حسابو` });
   (A.open_ || []).forEach(b => L.push({ k: "note", r: `مفتوح بلا حساب: ${b.customer_name || "—"} · ${b.booking_time} · ${(BARBERS.find(x => x.id === b.barber_id) || {}).name || ""}` }));
   (A.ghost || []).forEach(b => L.push({ k: "note", r: `ملغي وعليه ${fmt(+b.amount)}: ${b.customer_name || "—"} · ${b.booking_time} · ${(BARBERS.find(x => x.id === b.barber_id) || {}).name || ""}` }));
@@ -1367,9 +1371,10 @@ function openExpInfo(){
   const list = A.exps.slice().sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)));
   document.getElementById("bookSheet").innerHTML = `
     <h3>مصاريف ${AR_DAYS[curDate.getDay()]} ${curDate.getDate()}/${curDate.getMonth()+1}</h3>
-    <div class="cust-row" style="background:var(--cream);border-radius:12px;padding:12px 14px;margin-bottom:8px"><b>المجموع (${list.length})</b><b style="direction:ltr">${fmt(A.expSum)}</b></div>
+    <div class="cust-row" style="background:var(--cream);border-radius:12px;padding:12px 14px;margin-bottom:8px"><b>مصاريف اليوم (${list.filter(p => !p.big).length})</b><b style="direction:ltr">${fmt(A.expSum)}</b></div>
+    ${A.bigSum ? `<div class="cust-row" style="background:var(--cream);border-radius:12px;padding:12px 14px;margin-bottom:8px"><b>كبيرة — من صندوق الشهر (${list.filter(p => p.big).length})</b><b style="direction:ltr">${fmt(A.bigSum)}</b></div>` : ""}
     ${list.length ? list.map(p => `<div class="cust-row" style="cursor:pointer" onclick="openPay('${p.id}')">
-        <div><b>${p.what || "مصروف"}${+p.qty > 1 ? " ×" + p.qty : ""}</b><span class="muted">${tm(p)}${p.note ? " · " + p.note : ""}</span></div>
+        <div><b>${p.what || "مصروف"}${+p.qty > 1 ? " ×" + p.qty : ""}${p.big ? ` <span class="pill">كبير</span>` : ""}</b><span class="muted">${tm(p)}${p.note ? " · " + p.note : ""}</span></div>
         <b style="direction:ltr;color:var(--neg)">−${fmt(+p.amount || 0)}</b></div>`).join("")
       : `<p class="muted" style="padding:10px 0">ما في مصاريف هاليوم</p>`}
     <button class="btn" onclick="closeOv('bookOv');openPay(null,'expense')">+ مصروف جديد</button>
@@ -1465,7 +1470,7 @@ let payState = {};
 function openPay(id, kind){
   const p = id ? PAYMENTS.find(x => String(x.id) === String(id)) : null;
   kind = p ? (p.kind || "service") : (kind || "service");
-  payState = { id: p ? p.id : null, kind, barber_id: p ? p.barber_id : null, barberSet: !!p, unit: 0, unitCost: 0, cat: p ? p.what : null };
+  payState = { id: p ? p.id : null, kind, barber_id: p ? p.barber_id : null, barberSet: !!p, unit: 0, unitCost: 0, cat: p ? p.what : null, big: !!(p && p.big) };
   const esc = v => String(v == null ? "" : v).replace(/"/g, "&quot;");
   const dayTxt = `${AR_DAYS[curDate.getDay()]} ${curDate.getDate()}/${curDate.getMonth()+1}`;
   const foot = (saveTxt) => `
@@ -1528,7 +1533,10 @@ function openPay(id, kind){
         <div><label>العدد (للبضاعة: كم قطعة)</label><div style="display:flex;gap:8px;align-items:center;height:46px">
           <button class="chip" onclick="expQty(-1)">−</button><b id="payQty" style="min-width:34px;text-align:center;font-size:1.1rem">${p ? (+p.qty || 1) : 1}</b><button class="chip" onclick="expQty(1)">+</button></div></div>
       </div>
-      <div class="frow"><label>شو المصروف</label><input id="payNote" value="${esc(p && p.note)}" placeholder="معطر · فطور · محارم..."></div>` + foot("سجّل المصروف");
+      <div class="frow"><label>شو المصروف</label><input id="payNote" value="${esc(p && p.note)}" placeholder="معطر · فطور · محارم..."></div>
+      <div class="frow"><label>مصروف كبير؟</label><div class="chips">
+        <button class="chip ${payState.big ? "on" : ""}" id="payBig" onclick="payBigT(this)">مصروف كبير — من صندوق الشهر، مو من اليومية</button></div>
+        <p class="muted" style="margin:6px 0 0;font-size:.85rem">للراتب، البضاعة، التجهيزات… بينطلع من الدرج بس ما بينقص صافي اليوم</p></div>` + foot("سجّل المصروف");
   } else {
     html = `<h3>${p ? "تعديل دفعة" : "دفعة بلا موعد"} — ${dayTxt}</h3>
       <div class="frow"><label>الحلاق</label><div class="chips" id="payBarbers">${BARBERS.map(b =>
@@ -1607,6 +1615,7 @@ function prodLive(){
   const a = numVal("payAmount"), c = numVal("payCost");
   el.textContent = a ? `الربح من هالبيعة: ${fmt(a - c)}` : "";
 }
+function payBigT(el){ payState.big = !payState.big; el.classList.toggle("on", payState.big); }
 function payCat(el){
   payState.cat = el.textContent.trim();
   document.querySelectorAll("#payCats .chip").forEach(c => c.classList.toggle("on", c === el));
@@ -1626,7 +1635,7 @@ async function savePay(){
       cost: payState.kind === "perfume" ? null : numVal("payCost"), qty: +document.getElementById("payQty").textContent || 1, customer_name: val("payName"), phone: val("payPhone") };
   } else if (payState.kind === "expense"){
     if (!payState.cat) return toast("اختاري نوع المصروف");
-    row = { kind: "expense", barber_id: null, what: payState.cat, amount, qty: +((document.getElementById("payQty") || {}).textContent) || 1, note: val("payNote") };
+    row = { kind: "expense", barber_id: null, what: payState.cat, amount, qty: +((document.getElementById("payQty") || {}).textContent) || 1, note: val("payNote"), big: !!payState.big };
   } else {
     if (!payState.barberSet) return toast("اختاري الحلاق (أو بلا حلاق)");
     row = { kind: "service", barber_id: payState.barber_id, what: val("payWhat"), amount, comm_rate: commPick, care_rate: carePick, customer_name: val("payName"), phone: val("payPhone") };
