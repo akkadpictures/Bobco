@@ -69,6 +69,8 @@ header .sub{color:#fff;font-size:1.05rem;font-weight:400}
 .cards{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr 1fr;gap:10px;margin-bottom:14px}
 body.simple .cards{grid-template-columns:repeat(3,1fr)}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:-4px 0 14px}
+.split .debtc{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.split .debtc .s{flex-basis:100%}
 body.simple .card.box{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between}
 body.simple .card.box .s{display:none}
 .card{background:#fff;border-radius:18px;padding:16px 16px 14px;text-align:start;display:flex;flex-direction:column;gap:6px;box-shadow:0 1px 2px rgba(15,15,15,.05);transition:transform .12s}
@@ -308,6 +310,7 @@ body.simple .adv{display:none!important}
   <div class="split">
     <button class="card" onclick="showView('day')"><span class="l">🫙 حطّ بالكوست</span><span class="v num" id="cCost">0</span><span class="s" id="cCostS">&nbsp;</span></button>
     <button class="card net" onclick="showView('day')"><span class="l">💰 حطّ بالربح</span><span class="v num" id="cProf">0</span><span class="s" id="cProfS">&nbsp;</span></button>
+    <div class="card exp debtc"><span class="l">دين الكوفي لدرج الحلاقة</span><span class="v num" id="cDebt">—</span><span class="s">لسا ما انرد — بيتسجّل السداد من الإدارة</span></div>
   </div>
 
   <nav class="tabs">
@@ -470,7 +473,7 @@ const pickWhere = (cur, w) => w.startsWith("كرسي") ? (cur === w ? SHOP : w) 
 function setWhere(w){ WHERE = pickWhere(WHERE, w); document.getElementById("where").innerHTML = whereHtml(WHERE, "setWhere"); }
 
 let ITEMS = [], CAT = null, CART = [], PAY = "cash", XPAY = "till", SUPS = [], SUPROWS = [];
-let DAY = bizToday(), ROWS = [], TODAY = [], BOX = null, REPORT = null, SPLITBOX = null;
+let DAY = bizToday(), ROWS = [], TODAY = [], BOX = null, REPORT = null, SPLITBOX = null, DEBT = null;
 // صندوق الكوست وصندوق الربح بلّشو 28 December 2026. الافتتاح: راتب الباريستا لأول 3 أيام من الأسبوع (من المصاري القديمة) انحط بصندوق الربح
 // لحتى يطلع راتب الأسبوع كامل منو. باقي المصاري القديمة ما بتفوت بالنظام — على الهامش
 const SPLIT = { from: "2026-12-28", profitOpen: 300000, costOpen: 0 };
@@ -553,6 +556,11 @@ async function loadBox(){
   const { data: sp } = await db.from("coffee_sales").select("kind,pay,amount,usd,items,what,note").gte("sale_date", SPLIT.from).neq("kind", "count");
   const S = splitOf(calc(sp || []));
   SPLITBOX = { cost: SPLIT.costOpen + S.cost, profit: SPLIT.profitOpen + S.profit };
+  // دين الكوفي لدرج الحلاقة (من دفتر الإدارة): «دين الكوفي…» − «سداد دين الكوفي…»
+  try {
+    const { data: dr } = await db.from("entries").select("detail,amount").eq("type", "نقل").like("detail", "%دين الكوفي%");
+    DEBT = (dr || []).reduce((t, r) => t + (String(r.detail).startsWith("سداد دين الكوفي") ? -1 : String(r.detail).startsWith("دين الكوفي") ? 1 : 0) * (+r.amount || 0), 0);
+  } catch(_) { DEBT = null; }
 }
 function calc(rows){
   const sales = rows.filter(r => r.kind === "sale");
@@ -609,6 +617,7 @@ function renderCards(){
   document.getElementById("cToday").textContent = nl(A.cashNet);
   document.getElementById("cTodayS").textContent = "كاش − مصاريف";
   // الصندوقين من يوم ما بلّش النظام (SPLIT.from). المصاري اللي كانت قبل = «على الهامش» — برّا الصندوقين
+  document.getElementById("cDebt").textContent = DEBT === null ? "—" : nl(DEBT);
   if (SPLITBOX) {
     document.getElementById("cBoxC").textContent = nl(SPLITBOX.cost);
     document.getElementById("cBoxP").textContent = nl(SPLITBOX.profit);
