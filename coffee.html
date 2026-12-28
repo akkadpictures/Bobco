@@ -323,7 +323,9 @@ body.simple .adv{display:none!important}
           <button class="pay on" data-p="cash" onclick="setPay('cash')">كاش</button>
           <button class="pay adv" data-p="usd" onclick="setPay('usd')">دولار</button>
           <button class="pay" data-p="treat" onclick="setPay('treat')">ضيافة</button>
+          <button class="pay" data-p="staff" onclick="setPay('staff')">ستاف (بالكلفة)</button>
         </div>
+        <div class="usdrow" id="staffRow"><div class="chips" id="staffChips"></div><p class="hint" style="margin:6px 0 0">مشروب للفريق: بيدفع الكلفة بس، وبتفوت عصندوق الكوست</p></div>
         <div class="usdrow" id="usdRow"><input id="usdIn" type="number" inputmode="decimal" min="0" step="0.5" placeholder="كم دولار انقبض؟"></div>
         <div class="total"><span id="totLbl">المجموع</span><b class="num" id="tot">0</b></div>
         <button class="go" id="goBtn" onclick="checkout()" disabled>سجّل</button>
@@ -435,7 +437,17 @@ const CHAIRS = 6;   // أرقام الكراسي متل ورقة الإكسل
 // what = "على الماشي" · "المحل" · "كرسي 3" · (قديم: "خارجي" = على الماشي)
 const TOGO = "على الماشي", SHOP = "المحل";
 const isToGo = r => r.what === TOGO || r.what === "خارجي";
-const isShop = r => !!r.what && !isToGo(r);
+const STAFF_W = "ستاف";
+const isStaffSale = r => r.what === STAFF_W || (Array.isArray(r.items) && r.items.some(i => i.staff));
+const isShop = r => !!r.what && !isToGo(r) && !isStaffSale(r);
+// الكلفة: كل كاسة بتنحفظ مع كلفتها وقت البيع (items[].cost) — هيك تغيير الكلفة بعدين ما بيغيّر الأيام القديمة
+// البيعات القديمة (قبل ما تنحط الكلفة) ما إلها كلفة → بتنعرض «بلا كلفة» وما بتدخل بالحساب
+const COST_FROM = "2026-12-28";
+const lineCost = i => (i.adj ? 0 : (i.cost != null ? +i.cost * (+i.qty || 0) : 0));
+const rowCost = r => (r.items || []).reduce((s, i) => s + lineCost(i), 0);
+const rowNoCost = r => (r.items || []).filter(i => !i.adj && i.cost == null).reduce((s, i) => s + (+i.qty || 0), 0);
+// مصروف مواد (بيطلع من صندوق الكوست): كل مصروف ما عدا الرواتب والسلف
+const isMaterial = r => r.kind === "expense" && !/راتب|سلفة/.test(r.what || "");
 let WHERE = null;
 function whereHtml(sel, fn, need){
   const togo = sel === TOGO || sel === "خارجي", shop = !!sel && !togo;
@@ -549,6 +561,16 @@ function calc(rows){
   A.disc = discs.reduce((s, i) => s - i.price, 0);
   A.discStaff = discs.filter(i => i.why === "ستاف").reduce((s, i) => s - i.price, 0);
   A.discN = discs.length;
+  // صندوق الكوست وصندوق الربح: كل بيعة = كلفة كاساتها + ربحها (المبلغ − الكلفة). الضيافة ربحها سالب (الكلفة راحت ببلاش)
+  A.cost = sales.reduce((s, r) => s + rowCost(r), 0);
+  A.noCost = sales.reduce((s, r) => s + rowNoCost(r), 0);
+  A.noCostVal = sales.reduce((s, r) => s + (r.items || []).filter(i => !i.adj && i.cost == null).reduce((a, i) => a + i.price * i.qty, 0), 0);
+  A.costed = sales.filter(r => r.pay !== "treat").reduce((s, r) => s + +r.amount, 0) - A.noCostVal;   // مبيعات الكاسات اللي إلها كلفة
+  A.gross = A.costed - A.cost;
+  const st = sales.filter(isStaffSale);
+  A.staffCups = st.reduce((s, r) => s + cupsOf(r), 0); A.staffVal = st.reduce((s, r) => s + +r.amount, 0);
+  A.matExp = tillExp.filter(isMaterial).reduce((s, r) => s + +r.amount, 0) + debts.filter(isMaterial).reduce((s, r) => s + +r.amount, 0);
+  A.salaries = exps.filter(r => r.kind === "expense" && !isMaterial(r) && r.pay !== "debt").reduce((s, r) => s + +r.amount, 0);
   A.cashSales = A.sales - A.usdVal;
   A.net = A.sales - A.expSum;
   A.cashNet = A.cashSales - A.expSum - A.supPaySum;   // اللي لازم يزيد عالدرج (الدفعة للمورّد بتطلع من الدرج)
@@ -598,25 +620,31 @@ function addItem(id){
   const it = ITEMS.find(x => x.id === id); if (!it) return;
   const l = CART.find(x => x.id === id);
   if (l) { toast("موجود بالطلب — زيد العدد من جوّا الطلب"); if (window.innerWidth <= 900) openOrder(); return; }
-  CART.push({ id, name: it.name, price: +it.price, base: +it.price, qty: 1 });
+  CART.push({ id, name: it.name, price: +it.price, base: +it.price, cost: it.cost != null ? +it.cost : null, qty: 1 });
   if (navigator.vibrate) navigator.vibrate(8);
   renderCart();
 }
 function step(i, d){ CART[i].qty += d; if (CART[i].qty <= 0) CART.splice(i, 1); renderCart(); }
-function clearCart(){ CART = []; ADJ = 0; ADJ_WHY = null; ADJ_WHO = ""; WHERE = null; document.getElementById("where").innerHTML = whereHtml(null, "setWhere"); setPay("cash"); renderCart(); }
+function clearCart(){ STAFF_WHO = ""; CART = []; ADJ = 0; ADJ_WHY = null; ADJ_WHO = ""; WHERE = null; document.getElementById("where").innerHTML = whereHtml(null, "setWhere"); setPay("cash"); renderCart(); }
 function setPay(p){
   PAY = p;
   document.querySelectorAll(".pay").forEach(b => b.classList.toggle("on", b.dataset.p === p));
   document.getElementById("usdRow").classList.toggle("on", p === "usd");
+  document.getElementById("staffRow").classList.toggle("on", p === "staff");
+  if (p !== "staff") STAFF_WHO = "";
+  document.getElementById("staffChips").innerHTML = STAFF.map(n => `<button class="chip ${STAFF_WHO === n ? "on" : ""}" onclick="STAFF_WHO='${n}';setPay('staff')">${n}</button>`).join("");
   if (p !== "usd") document.getElementById("usdIn").value = "";
   renderCart();
 }
 let ADJ = 0;   // تعديل على مجموع الطلب (ليرة قديمة): سالب = خصم · موجب = زيادة
 // الخصم لازم يكون إلو سبب: ستاف (مين) أو مو ستاف (مين/ليش)
-const STAFF = ["بلال","تامر","علاء","علي","رشا","محمود"];
+const STAFF = ["بلال","زيد","تامر","علاء","علي","رشا","عدنان"];
+let STAFF_WHO = "";
 let ADJ_WHY = null, ADJ_WHO = "";   // ADJ_WHY: "ستاف" | "مو ستاف"
 const adjLabel = () => ADJ > 0 ? "زيادة" : "خصم" + (ADJ_WHY ? ` ${ADJ_WHY}` : "") + (ADJ_WHO ? ` — ${ADJ_WHO}` : "");
 const cartSum = () => Math.max(0, CART.reduce((s, l) => s + l.price * l.qty, 0) + ADJ);
+const cartCost = () => CART.reduce((s, l) => s + (l.cost != null ? l.cost : 0) * l.qty, 0);
+const cartNoCost = () => CART.filter(l => l.cost == null);
 const cartQty = () => CART.reduce((s, l) => s + l.qty, 0);
 function renderCart(){
   document.getElementById("lines").innerHTML = CART.length ? CART.map((l, i) => `
@@ -628,14 +656,14 @@ function renderCart(){
   const sum = cartSum(), q = cartQty();
   document.getElementById("adjLine").innerHTML = ADJ ? `<div class="adjrow"><b>${esc(adjLabel())}</b><span><span class="num">${ADJ < 0 ? "−" : "+"}${nl(Math.abs(ADJ))}</span><button class="x" onclick="ADJ=0;ADJ_WHY=null;ADJ_WHO='';renderCart()">شيل</button></span></div>` : "";
   document.getElementById("adjBtn").style.display = CART.length ? "block" : "none";
-  document.getElementById("tot").textContent = PAY === "treat" ? "0" : nl(sum);
-  document.getElementById("totLbl").textContent = PAY === "treat" ? `ضيافة (قيمتها ${nl(sum)})` : "المجموع";
+  document.getElementById("tot").textContent = PAY === "treat" ? "0" : PAY === "staff" ? nl(cartCost()) : nl(sum);
+  document.getElementById("totLbl").textContent = PAY === "treat" ? `ضيافة (قيمتها ${nl(sum)})` : PAY === "staff" ? `ستاف${STAFF_WHO ? " — " + STAFF_WHO : ""} · بالكلفة (سعرها ${nl(sum)})` : "المجموع";
   const go = document.getElementById("goBtn");
   go.disabled = !CART.length;
   go.textContent = CART.length ? `سجّل ${q} ${q === 1 ? "كاسة" : "كاسات"}` : "سجّل";
   document.getElementById("mbar").classList.toggle("hide", !CART.length);
   document.getElementById("mbarL").textContent = `الطلب · ${q}`;
-  document.getElementById("mbarR").textContent = PAY === "treat" ? "ضيافة" : nl(sum);
+  document.getElementById("mbarR").textContent = PAY === "treat" ? "ضيافة" : PAY === "staff" ? nl(cartCost()) : nl(sum);
   renderMenu();
 }
 function openOrder(){ document.getElementById("order").classList.add("open"); }
@@ -718,21 +746,30 @@ function addManual(){
   if (pv === "" || +pv < 0) return toast("حط السعر");
   const name = document.getElementById("mName").value.trim() || "أخرى";
   const qty = Math.max(1, +document.getElementById("mQty").value || 1);
-  CART.push({ id: null, name, price: Math.round(+pv * K), base: Math.round(+pv * K), qty });
+  CART.push({ id: null, name, price: Math.round(+pv * K), base: Math.round(+pv * K), cost: null, qty });
   closeSheet(); renderCart();
 }
 let busy = false;
 async function checkout(){
   if (!CART.length || busy) return;
-  if (!WHERE) { document.getElementById("where").innerHTML = whereHtml(null, "setWhere", true); document.getElementById("where").scrollIntoView({ block: "center", behavior: "smooth" }); return toast("اختار: على الماشي ولا زبون المحل؟"); }
+  if (PAY === "staff") {
+    if (!STAFF_WHO) return toast("اختار مين من الفريق");
+    const nc = cartNoCost(); if (nc.length) return toast(`${nc[0].name} ما إلو كلفة — ما بينفع بالكلفة`);
+    if (ADJ) return toast("ستاف بالكلفة ما بياخد خصم — شيل الخصم");
+  }
+  if (!WHERE && PAY !== "staff") { document.getElementById("where").innerHTML = whereHtml(null, "setWhere", true); document.getElementById("where").scrollIntoView({ block: "center", behavior: "smooth" }); return toast("اختار: على الماشي ولا زبون المحل؟"); }
   DAY = bizToday();
   const usd = PAY === "usd" ? +document.getElementById("usdIn").value : null;
   if (PAY === "usd" && !(usd > 0)) { document.getElementById("usdIn").focus(); return toast("اكتب كم دولار انقبض"); }
   busy = true; document.getElementById("goBtn").disabled = true;
+  const staff = PAY === "staff";
   const row = {
-    sale_date: bizToday(), kind: "sale", pay: PAY, what: WHERE,
-    items: CART.map(l => ({ name: l.name, price: l.price, qty: l.qty })).concat(ADJ ? [{ name: adjLabel(), price: ADJ, qty: 1, adj: true, why: ADJ < 0 ? ADJ_WHY : null, who: ADJ < 0 ? ADJ_WHO : null }] : []),
-    amount: PAY === "treat" ? 0 : cartSum(), usd
+    sale_date: bizToday(), kind: "sale", pay: staff ? "cash" : PAY, what: staff ? STAFF_W : WHERE,
+    items: CART.map(l => staff ? { name: l.name, price: l.cost, list: l.price, cost: l.cost, qty: l.qty, staff: true }
+      : Object.assign({ name: l.name, price: l.price, qty: l.qty }, l.cost != null ? { cost: l.cost } : {}))
+      .concat(ADJ && !staff ? [{ name: adjLabel(), price: ADJ, qty: 1, adj: true, why: ADJ < 0 ? ADJ_WHY : null, who: ADJ < 0 ? ADJ_WHO : null }] : []),
+    amount: PAY === "treat" ? 0 : staff ? cartCost() : cartSum(), usd,
+    note: staff ? `استهلاك داخلي — ${STAFF_WHO}` : null
   };
   const { data, error } = await db.from("coffee_sales").insert(row).select().single();
   busy = false;
@@ -1042,6 +1079,25 @@ async function loadDay(){
     ${A.saleRows.length ? `<div class="row"><div><b>على الماشي</b><small>${cupsRows(tg)} كاسة · ${tg.length} طلب</small></div><div class="amt num">${nl(amtRows(tg))}</div></div>
     <div class="row"><div><b>زبون المحل</b><small>${cupsRows(sh)} كاسة · ${sh.length} طلب</small></div><div class="amt num">${nl(amtRows(sh))}</div></div>
     ${un.length ? `<div class="row"><div><b>مش محدد</b><small>${cupsRows(un)} كاسة · قبل ما يصير إجباري</small></div><div class="amt num">${nl(amtRows(un))}</div></div>` : ""}` : ""}</div>`;
+  // صندوق الكوست · صندوق الربح (من 28 December 2026: كل كاسة إلها كلفة بالمنيو)
+  if (DAY >= COST_FROM && A.saleRows.length) {
+    const mFirst = DAY.slice(0, 8) + "01" < COST_FROM ? COST_FROM : DAY.slice(0, 8) + "01";
+    const { data: mRows } = await db.from("coffee_sales").select("kind,pay,amount,items,what,note").gte("sale_date", mFirst).lte("sale_date", DAY);
+    const M = calc(mRows || []);
+    const diff = M.matExp - M.cost;
+    h += `<div class="panel"><h4>صندوق الكوست · صندوق الربح</h4>
+      <div class="row"><div><b>صندوق الكوست</b><small>كلفة الكاسات اللي انباعت — للحليب والبن والسيروبات…</small></div><div class="amt num">${nl(A.cost)}</div></div>
+      <div class="row"><div><b>صندوق الربح</b><small>المبيعات − الكلفة${A.treatCups ? " · الضيافة بتنقص منو" : ""}</small></div><div class="amt num">${nl(A.gross)}</div></div>
+      ${A.staffCups ? `<div class="row"><div><b>ستاف بالكلفة</b><small>${A.staffCups} كاسة — فاتت عالكوست</small></div><div class="amt num">${nl(A.staffVal)}</div></div>` : ""}
+      ${A.noCost ? `<div class="row"><div><b>بلا كلفة</b><small>${A.noCost} كاسة (يدوي أو صنف ما إلو كلفة) — ما دخلت بالحساب</small></div><div class="amt num">${nl(A.noCostVal)}</div></div>` : ""}
+      <div class="row total-row"><div><b>من ${dm(mFirst)} لـ ${dm(DAY)}</b><small>${M.cups} كاسة</small></div><div class="amt num"></div></div>
+      <div class="row"><div><b>الكلفة المفروضة</b><small>حسب المنيو</small></div><div class="amt num">${nl(M.cost)}</div></div>
+      <div class="row"><div><b>المواد اللي انشرت فعلياً</b><small>كل المصاريف ما عدا الرواتب (مع البن والدين)</small></div><div class="amt num neg">−${nl(M.matExp)}</div></div>
+      <div class="row"><div><b>${diff > 0 ? "الصرف أكتر من الكلفة" : "الكلفة مغطّية الصرف"}</b><small>${diff > 0 ? "هدر، مشروبات ببلاش، أو مخزون لسا ما انصرف" : "في مخزون أو الكلفة مقدّرة زيادة"}</small></div><div class="amt num ${diff > 0 ? "neg" : ""}">${diff > 0 ? "−" : "+"}${nl(Math.abs(diff))}</div></div>
+      <div class="row"><div><b>صندوق الربح</b></div><div class="amt num">${nl(M.gross)}</div></div>
+      ${M.salaries ? `<div class="row"><div><b>رواتب</b></div><div class="amt num neg">−${nl(M.salaries)}</div></div>` : ""}
+      <div class="row total-row"><div><b>الربح الصافي</b><small>صندوق الربح − الرواتب</small></div><div class="amt num">${nl(M.gross - M.salaries)}</div></div></div>`;
+  }
   if (cupsHtml) h += `<div class="panel"><h4>شو انباع</h4><div class="cups">${cupsHtml}</div></div>`;
   h += `<div class="panel"><h4>المبيعات — اكبس لتعدّل أو تمسح</h4>${A.saleRows.length ? A.saleRows.map(r => `
     <div class="row click" onclick="openSale('${r.id}')">
@@ -1157,6 +1213,12 @@ async function openReport(){
   L.push({ k: "sum", r: "مبيعات", l: nl(A.sales) });
   if (opExp) L.push({ k: "sum", r: "مصاريف", l: "−" + nl(opExp), neg: true });
   L.push({ k: "big", r: "صافي الكوفي اليوم", l: nl(A.sales - opExp) });
+  if (DAY >= COST_FROM && A.cost){
+    L.push({ k: "sum", r: "صندوق الكوست (كلفة الكاسات)", l: nl(A.cost) });
+    L.push({ k: "sum", r: "صندوق الربح (مبيعات − كلفة)", l: nl(A.gross) });
+    if (A.staffCups) L.push({ k: "sum", r: `ستاف بالكلفة: ${A.staffCups} كاسة`, l: nl(A.staffVal) });
+    if (A.noCost) L.push({ k: "sum", r: `بلا كلفة: ${A.noCost} كاسة`, l: nl(A.noCostVal) });
+  }
   if (salary) L.push({ k: "sum", r: "مصاريف كبيرة (طلعت من الصندوق)", l: "−" + nl(salary), neg: true });
   if (A.supPaySum) L.push({ k: "sum", r: "طلع من الدرج للموردين", l: "−" + nl(A.supPaySum), neg: true });
   const cnt = A.count ? +A.count.amount : null;
