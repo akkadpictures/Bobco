@@ -335,7 +335,6 @@ body.simple .adv{display:none!important}
         <div class="where" id="where"></div>
         <div class="pays">
           <button class="pay on" data-p="cash" onclick="setPay('cash')">كاش</button>
-          <button class="pay adv" data-p="usd" onclick="setPay('usd')">دولار</button>
           <button class="pay" data-p="treat" onclick="setPay('treat')">ضيافة</button>
           <button class="pay" data-p="staff" onclick="setPay('staff')">ستاف</button>
         </div>
@@ -1177,7 +1176,7 @@ function drawSale(){
       <div class="stepper"><button onclick="eStep(${k},1)">+</button><span>${i.qty}</span><button onclick="eStep(${k},-1)">−</button></div>
       <div class="tot num">${nl(i.price * i.qty)}</div></div>`).join("")}
     <div class="frow" style="margin-top:14px"><label>الدفع</label><div class="chips">
-      ${[["cash","كاش"],["usd","دولار"],["treat","ضيافة"]].map(([k, t]) => `<button class="chip ${E.pay === k ? "on" : ""}" onclick="window._edit.pay='${k}';drawSale()">${t}</button>`).join("")}</div></div>
+      ${[["cash","كاش"],["treat","ضيافة"]].concat(E.pay === "usd" ? [["usd","دولار (قديم)"]] : []).map(([k, t]) => `<button class="chip ${E.pay === k ? "on" : ""}" onclick="window._edit.pay='${k}';drawSale()">${t}</button>`).join("")}</div></div>
     <div class="frow"><label>الزبون</label><div class="where" style="margin-top:0">${whereHtml(E.where, "eWhere")}</div></div>
     ${E.pay === "usd" ? `<div class="frow"><label>كم دولار</label><input id="eUsd" type="number" inputmode="decimal" value="${+E.r.usd || ""}"></div>` : ""}
     <div class="frow"><label>ملاحظة</label><input id="eNote2" value="${esc(E.r.note || "")}"></div>
