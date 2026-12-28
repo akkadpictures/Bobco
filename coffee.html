@@ -364,18 +364,12 @@ body.simple .adv{display:none!important}
           <input id="xWhat" placeholder="أو اكتب هون"></div>
         <div class="xq"><div class="frow"><label>العدد</label><input id="xQty" type="number" inputmode="numeric" value="1" min="1"></div>
           <div class="frow" style="flex:2"><label>المبلغ كلّو (ليرة جديدة)</label><input id="xAmt" type="number" inputmode="numeric" placeholder="مثلاً 650"></div></div>
-        <div class="frow"><label>نوع المصروف</label>
-          <div class="seg" id="xKindSeg">
-            <button class="on" data-k="day" onclick="xKind('day')">مصروف يومي</button>
-            <button data-k="big" onclick="xKind('big')">مصروف كبير</button>
-          </div>
-          <p class="hint">«مصروف يومي»: حليب، تلج، محارم… · «مصروف كبير»: راتب، سيروبات، بن، كاسات — بيطلع من الصندوق الكلي بس ما بيدخل بمصاريف اليوم.</p></div>
         <div class="frow"><label>من وين انتدفع؟</label>
           <div class="seg" id="xPaySeg">
             <button class="on" data-p="till" onclick="xPay('till')">من الصندوق</button>
             <button data-p="debt" onclick="xPay('debt')">دين عالمورّد</button>
           </div>
-          <p class="hint">«من الصندوق» بينطرح من الصندوق ومن صافي اليوم. «دين» بينضاف على حساب المورّد، وما بينطرح.</p></div>
+          <p class="hint">«من الصندوق» بيطلع من صندوق الكوست (الراتب والسلفة بيطلعو من صندوق الربح لحالهن). «دين» بينضاف على حساب المورّد، وما بينطرح لحد ما تندفع الدفعة.</p></div>
         <div class="frow" id="xSupRow" style="display:none"><label>المورّد</label>
           <select id="xSup"></select>
           <input id="xSupNew" placeholder="اسم المورّد الجديد" style="display:none;margin-top:8px"></div>
@@ -449,7 +443,7 @@ const cupsOf = r => (r.items || []).filter(i => !i.adj).reduce((s, i) => s + (+i
 const itemsTxt = r => (r.items || []).map(i => i.adj ? `${i.name} ${nl(Math.abs(i.price))}` : i.name + (+i.qty > 1 ? " ×" + i.qty : "")).join("، ");
 // المصاريف الكبيرة (راتب، بن، بضاعة…) بتطلع من الصندوق بس ما بتنحسب بمصاريف اليوم — متل الاستقبال
 const BIG_RE = /(^|\s)بن(\s|$)|راتب|كاسات|سيروب|بضاعة|ستيك|سلفة/;
-const isBig = r => { const it = r.items; if (it && !Array.isArray(it) && typeof it === "object") { if (it.big === true) return true; if (it.big === false) return false; } return BIG_RE.test(r.what || "") || +r.amount >= 300000; };
+const isBig = r => { if ((r.sale_date || "") >= "2026-12-28") return false; const it = r.items; if (it && !Array.isArray(it) && typeof it === "object") { if (it.big === true) return true; if (it.big === false) return false; } return BIG_RE.test(r.what || "") || +r.amount >= 300000; };
 const bigSum = rows => rows.filter(isBig).reduce((t, r) => t + +r.amount, 0);
 const EXP_QUICK = ["حليب", "تلج", "سفن اب", "شاي", "محارم", "نسلة", "ليفة", "تنظيف", "راتب عدنان", "سيروبات", "بن", "كاسات وأغطية"];
 const CHAIRS = 6;   // أرقام الكراسي متل ورقة الإكسل
@@ -637,6 +631,13 @@ function renderCards(){
   document.getElementById("cNet").nextElementSibling.textContent = "مبيعات − مصاريف";
   document.getElementById("cExp").textContent = nl(A.expSum - sal);
   document.getElementById("cExpS").textContent = sal ? `+ كبيرة ${nl(sal)}` : (A.debtSum ? `+ دين ${nl(A.debtSum)}` : " ");
+  if (DAY >= COST_FROM) {
+    // من 28/12: ما في يومي وكبير — كل المصاريف من صندوق الكوست، والصافي = ربح الكاسات (مبيعات − كلفة)
+    document.getElementById("cExpS").textContent = "من صندوق الكوست" + (A.debtSum ? ` · + دين ${nl(A.debtSum)}` : "");
+    document.getElementById("cNet").textContent = nl(A.gross + A.noCostVal);
+    document.getElementById("cNet").nextElementSibling.textContent = "مبيعات − كلفة";
+    document.getElementById("cNet").previousElementSibling.textContent = "ربح اليوم";
+  } else document.getElementById("cNet").previousElementSibling.textContent = "الصافي";
   // المصنّفين آخر اليوم: للكوست = كلفة الكاسات − المواد اللي انشرت من الدرج اليوم (ودفعات الموردين)
   // للربح = الباقي من كاش اليوم (بعد الرواتب). المجموع = صندوق اليوم بالزبط
   const S = splitOf(A);
@@ -847,7 +848,7 @@ async function checkout(){
 
 /* ---------- المصاريف ---------- */
 let XKIND = "day";
-function xKind(k){ XKIND = k; document.querySelectorAll("#xKindSeg button").forEach(b => b.classList.toggle("on", b.dataset.k === k)); }
+function xKind(k){ XKIND = k; }
 function pickQuick(b){ xKind(BIG_RE.test(b.textContent) ? "big" : "day"); document.getElementById("xWhat").value = b.textContent; document.querySelectorAll("#xQuick .chip").forEach(x => x.classList.toggle("on", x === b)); document.getElementById("xAmt").focus(); }
 function xPay(p){
   XPAY = p;
@@ -1249,7 +1250,7 @@ async function openReport(){
   L.push({ k: "gap" });
   const smallE = A.tillExp.filter(r => !isBig(r)), bigE = A.tillExp.filter(isBig);
   if (smallE.length){
-    L.push({ k: "h", r: "مصاريف اليوم" });
+    L.push({ k: "h", r: DAY >= COST_FROM ? "المصاريف (من صندوق الكوست)" : "مصاريف اليوم" });
     smallE.forEach(r => L.push({ k: "row", r: (r.what || "مصروف") + (r.note ? " — " + r.note : ""), l: "−" + nl(r.amount), neg: true }));
     L.push({ k: "gap" });
   }
@@ -1275,7 +1276,8 @@ async function openReport(){
   const opExp = A.expSum - salary;
   L.push({ k: "sum", r: "مبيعات", l: nl(A.sales) });
   if (opExp) L.push({ k: "sum", r: "مصاريف", l: "−" + nl(opExp), neg: true });
-  L.push({ k: "big", r: "صافي الكوفي اليوم", l: nl(A.sales - opExp) });
+  if (DAY >= COST_FROM) L.push({ k: "big", r: "ربح الكاسات اليوم (مبيعات − كلفة)", l: nl(A.gross + A.noCostVal) });
+  else L.push({ k: "big", r: "صافي الكوفي اليوم", l: nl(A.sales - opExp) });
   if (DAY >= COST_FROM && A.cost){
     const S = splitOf(A);
     L.push({ k: "big", r: "🫙 حطّ بمصنّف الكوست", l: nl(S.cost) });
