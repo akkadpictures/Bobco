@@ -108,6 +108,14 @@ main{padding:26px 0 80px}
 .kpi.hero .v{color:var(--cream)}
 .kpi .u{font-size:.74rem;font-weight:600;opacity:.5;margin-top:3px;font-variant-numeric:tabular-nums;letter-spacing:.01em}
 .kpi.hero .u{opacity:.7;color:var(--cream)}
+.kpi.click{cursor:pointer;transition:transform .12s}.kpi.click:active{transform:scale(.98)}
+#statDlg{position:fixed;inset:0;z-index:150;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+#statDlg .box{background:#fff;width:min(520px,100%);max-height:80vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px))}
+#statDlg .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+#statDlg .hd button{font-size:1.1rem;background:none;border:0;cursor:pointer;padding:6px 10px}
+#statDlg .rw{display:flex;justify-content:space-between;padding:11px 4px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+#statDlg .rw small{opacity:.55;margin-inline-start:6px}
+#statDlg .rw.top b{color:var(--olive)}#statDlg .rw.top span:after{content:" 🏆"}
 .rate-note{grid-column:1/-1;font-size:.8rem;opacity:.65;padding:0 2px 2px}
 .rate-note strong{font-variant-numeric:tabular-nums}
 .rate-note.stale{opacity:1;color:var(--neg)}

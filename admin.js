@@ -1040,6 +1040,21 @@ function statEntries(){
   return list;
 }
 
+let STAT_MM = [];
+const EN_M = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const STAT_KEYS = { profit: "ربح كل شهر", daily: "الربح الصافي باليوم", hRev: "دخل الحلاقة والخدمات باليوم", hNet: "صافي الحلاقة باليوم", cof: "صافي الكوفي باليوم", prod: "ربح المنتجات باليوم", rev: "الإيراد بكل شهر", exp: "المصاريف بكل شهر" };
+// كبسة على بطاقة بالإحصائيات: بتفتح الرقم شهر بشهر (والأعلى معلّم)
+function statDetail(key){
+  const rows = STAT_MM.filter(m => !(m.ym < "2026-07")), title = STAT_KEYS[key]; if (!title || !rows.length) return;
+  const max = Math.max(...rows.map(r => r[key]));
+  const neg = key === "exp";
+  let d = document.getElementById("statDlg");
+  if (!d) { d = document.createElement("div"); d.id = "statDlg"; d.onclick = e => { if (e.target === d) d.remove(); }; document.body.appendChild(d); }
+  d.innerHTML = `<div class="box"><div class="hd"><b>${title}</b><button onclick="document.getElementById('statDlg').remove()">✕</button></div>
+    ${rows.slice().reverse().map(r => `<div class="rw${r[key] === max && !neg ? " top" : ""}"><span>${EN_M[+r.ym.slice(5) - 1]} ${r.ym.slice(0, 4)} <small>${r.d} يوم</small></span><b>${fmt(Math.round(r[key]))}</b></div>`).join("")}
+    <p class="muted" style="margin:10px 0 0;font-size:.8rem">بالليرة القديمة${key !== "profit" && key !== "rev" && key !== "exp" ? " · الوسطي = مجموع الشهر ÷ أيام الشغل" : ""}</p></div>`;
+}
+document.addEventListener("click", e => { const k = e.target.closest("[data-sk]"); if (k) statDetail(k.dataset.sk); });
 function renderStats(){
   if (!document.getElementById("statHighlights")) return;
   ensureYearOptions();
@@ -1093,6 +1108,15 @@ function renderStats(){
   const avgProd  = allT.products / dN;                   // ربح المنتجات
   const avgAll   = allT.profit / dN;                     // الصافي الإجمالي
 
+  // تفاصيل كل بطاقة شهر بشهر (بتنفتح لما تكبس عالبطاقة)
+  const mm = ym => {
+    const L = byMonth[ym], t = totals(L);
+    const d = [...new Set(L.filter(e => e.type!=="مصروف"&&e.type!=="مصروف شهري"&&e.type!=="مصروف ممول"&&e.type!=="دولار"&&e.type!=="نقل"&&e.type!=="رصيد سابق").map(e=>e.entry_date))].length || 1;
+    const ce = L.filter(e => (e.type==="مصروف"||e.type==="مصروف شهري"||e.type==="مصروف ممول") && e.detail==="مصاريف كوفي").reduce((a,e)=>a+(+e.amount||0),0);
+    return { ym, d, profit: t.profit, daily: t.profit / d, hRev: t.hRev / d, hNet: (t.hNet - (t.exp - ce)) / d, cof: (t.coffee - ce) / d, prod: t.products / d,
+      rev: t.hRev + t.productSales + t.coffee, exp: t.exp };
+  };
+  STAT_MM = months.map(mm);
   const trendTag = trend===null ? "" :
     `<span class="trend ${trend>2?"up":trend<-2?"down":"flat"}">${trend>0?"▲":trend<0?"▼":"■"} ${Math.abs(trend).toFixed(0)}%</span>`;
 
@@ -1119,20 +1143,21 @@ function renderStats(){
       <div style="font-size:.78rem;opacity:.7;font-weight:600">(+ الدولار ${openUsd.toFixed(0)}$ محفوظ منفصل)</div>
     </div>` : "";
 
+  const sk = (key, html) => html.replace('<div class="kpi', `<div data-sk="${key}" class="kpi click`);
   document.getElementById("statHighlights").innerHTML = `
     ${rateNote()}
     <div class="kpi hero"><div class="l" style="opacity:.85">${heroLabel}</div><div class="v" style="color:var(--cream)">${fmt(grandTotalSyp)} ل.س</div>${usdLine(grandTotalSyp)}${heroNote}</div>
     ${includesOld ? kpi("✨ صافي تموز فما بعد", julyOnward) : ""}
     ${oldCard}
-    <div class="kpi"><div class="l">🏆 أفضل شهر</div><div class="v" style="font-size:1.1rem">${bestMonth?monthLabel(bestMonth.ym):"—"}</div><div style="font-size:.8rem;opacity:.65">${bestMonth?fmt(bestMonth.t.profit)+" ل.س":""}</div>${bestMonth?usdLine(bestMonth.t.profit):""}</div>
-    <div class="kpi"><div class="l">📈 معدل الربح اليومي مقابل الشهر السابق ${trendTag}</div><div class="v">${monthTotals.length?fmt(Math.round(curDaily)):"—"} <span style="font-size:.75rem;opacity:.6">/يوم (السابق ${hasPrev?fmt(Math.round(prevDaily)):"—"})</span></div>${monthTotals.length?usdLine(curDaily):""}</div>
-    ${kpi("💈 متوسط دخل الحلاقة والخدمات /يوم", Math.round(avgHRev))}
-    ${kpi("✂️ متوسط صافي الحلاقة /يوم", Math.round(avgHNet))}
-    ${kpi("☕ متوسط صافي الكوفي /يوم", Math.round(avgCof))}
-    ${kpi("🧴 متوسط ربح المنتجات /يوم", Math.round(avgProd))}
-    ${kpi("✨ متوسط الربح الصافي الإجمالي /يوم", Math.round(avgAll), false, true)}
-    ${kpi("💈 إجمالي الإيراد", totalRev)}
-    ${kpi("💸 إجمالي المصاريف", allT.exp, true)}
+    ${sk("profit", `<div class="kpi"><div class="l">🏆 أفضل شهر</div><div class="v" style="font-size:1.1rem">${bestMonth?monthLabel(bestMonth.ym):"—"}</div><div style="font-size:.8rem;opacity:.65">${bestMonth?fmt(bestMonth.t.profit)+" ل.س":""}</div>${bestMonth?usdLine(bestMonth.t.profit):""}</div>`)}
+    ${sk("daily", `<div class="kpi"><div class="l">📈 معدل الربح اليومي مقابل الشهر السابق ${trendTag}</div><div class="v">${monthTotals.length?fmt(Math.round(curDaily)):"—"} <span style="font-size:.75rem;opacity:.6">/يوم (السابق ${hasPrev?fmt(Math.round(prevDaily)):"—"})</span></div>${monthTotals.length?usdLine(curDaily):""}</div>`)}
+    ${sk("hRev", kpi("💈 متوسط دخل الحلاقة والخدمات /يوم", Math.round(avgHRev)))}
+    ${sk("hNet", kpi("✂️ متوسط صافي الحلاقة /يوم", Math.round(avgHNet)))}
+    ${sk("cof", kpi("☕ متوسط صافي الكوفي /يوم", Math.round(avgCof)))}
+    ${sk("prod", kpi("🧴 متوسط ربح المنتجات /يوم", Math.round(avgProd)))}
+    ${sk("daily", kpi("✨ متوسط الربح الصافي الإجمالي /يوم", Math.round(avgAll), false, true))}
+    ${sk("rev", kpi("💈 إجمالي الإيراد", totalRev))}
+    ${sk("exp", kpi("💸 إجمالي المصاريف", allT.exp, true))}
   `;
 
   // ---- الربح عبر الأشهر (أعمدة) ----
