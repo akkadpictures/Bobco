@@ -602,6 +602,17 @@ async function renderMine(){
   const rows = [...(bk.data || []).filter(paidBooking).map(rowFromBooking), ...(py.data || []).filter(p => (p.kind || "service") === "service").map(rowFromPay)];
   const sum = l => ({ n: l.length, total: l.reduce((s, r) => s + r.amount, 0), share: l.reduce((s, r) => s + shareOf(me, r), 0) });
   const d = sum(rows.filter(r => r.d === day)), m = sum(rows);
+  // التارجت الشهري (علي من January 2027): الزيادة فوق الـ15 مليون بتنضاف لحسابو
+  const t = tierOf(me, day);
+  let tierLine = "";
+  if (t) {
+    const base = l => l.reduce((s, r) => s + tierBase(r), 0);
+    const prev = base(rows.filter(r => r.d < day)), today = base(rows.filter(r => r.d === day)), month = base(rows);
+    d.share += tierBonus(me, t, prev, today);
+    m.share += tierExtraAt(me, t, month);
+    const left = t.cap - month;
+    tierLine = `<p class="muted" style="margin-top:6px">🎯 شغل الحلاقة هالشهر: <b>${fmt(month)}</b> من ${fmt(t.cap)} — ${left > 0 ? `باقيلك ${fmt(left)} وبعدها كل شي فوقها بـ ${Math.round(t.hi * 100)}%` : `فتت فوق التارجت ✓ كل شي فوق ${fmt(t.cap)} بـ ${Math.round(t.hi * 100)}%`}</p>`;
+  }
   const card = (v, l) => `<div class="kcard"><div class="v">${v}</div><div class="l">${l}</div></div>`;
   const dayTxt = `${AR_DAYS[curDate.getDay()]} ${curDate.getDate()}/${curDate.getMonth() + 1}`;
   box.style.display = "block";
@@ -612,6 +623,7 @@ async function renderMine(){
     <div class="kgrid" style="margin-bottom:0">
       ${card(m.n, "زباينك هالشهر")}${card(fmt(m.total), "شغلك هالشهر")}${commRate(me) > 0 ? card(fmt(m.share), "حسابك هالشهر") : ""}
     </div>
+    ${tierLine}
     <p class="muted" style="margin-top:6px">الأرقام من اللي تسجّل عند الاستقبال — إذا ناقص زبون، خبّر الاستقبال تسجّل حسابو</p>`;
 }
 
@@ -1112,6 +1124,25 @@ const defCare = b => commRate(b) > 0 ? careRate() : 0;
 const cutRateFor = (b, r) => hasRate(r.rate) ? r.rate : commRate(b);
 const careRateFor = (b, r) => hasRate(r.crate) ? r.crate : defCare(b);
 const shareOf = (b, r) => Math.round(r.cut * cutRateFor(b, r)) + Math.round(r.care * careRateFor(b, r));
+// تارجت شهري (من 1 January 2027 — علي): أول 15 مليون حلاقة بالشهر بنسبتو العادية 40%، وكل شي فوقها 50%
+// بيمشي بس عالحلاقة بالنسبة التلقائية (مو العناية ولا النسبة الخاصة) — نفس قاعدة لوحة المحاسبة و bob_drawer
+const TIERS = { "علي": { from: "2027-01-01", cap: 15000000, hi: 0.5 } };
+const tierOf = (b, day) => { const t = b && TIERS[b.name]; return t && day >= t.from ? t : null; };
+const tierBase = r => hasRate(r.rate) ? 0 : (r.cut || 0);
+const tierExtraAt = (b, t, x) => Math.round(Math.max(0, x - t.cap) * (t.hi - commRate(b)));
+// الزيادة على يوم: prev = شغل الحلاقة من أول الشهر لقبل هاليوم، add = شغل هاليوم
+const tierBonus = (b, t, prev, add) => t ? tierExtraAt(b, t, prev + add) - tierExtraAt(b, t, prev) : 0;
+// شغل الحلاقة من أول الشهر لقبل يوم معيّن (من الاستقبال: مواعيد + دفعات بلا موعد)
+async function tierPrev(b, day){
+  const first = day.slice(0, 8) + "01";
+  if (day <= first) return 0;
+  const [bk, py] = await Promise.all([
+    db.from("bookings").select("*").eq("barber_id", b.id).gte("booking_date", first).lt("booking_date", day),
+    db.from("reception_payments").select("*").eq("barber_id", b.id).gte("pay_date", first).lt("pay_date", day)
+  ]);
+  const rows = [...(bk.data || []).filter(paidBooking).map(rowFromBooking), ...(py.data || []).filter(p => (p.kind || "service") === "service").map(rowFromPay)];
+  return rows.reduce((s, r) => s + tierBase(r), 0);
+}
 const numOrNull = v => (v === null || v === undefined || v === "") ? null : +v;
 const rateOf = x => numOrNull(x.comm_rate);
 const crateOf = x => numOrNull(x.care_rate);
@@ -1151,11 +1182,18 @@ async function renderAcc(){
   const bName = id => (BARBERS.find(b => b.id === id) || {}).name || "بلا حلاق";
   const tm = p => new Date(p.created_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   let total = 0, toBarbers = 0;
+  // التارجت الشهري: كم شغل حلاقة قبل اليوم من أول الشهر (للحلاق اللي إلو تارجت بس)
+  const tierPrevs = {};
+  for (const b of BARBERS) if (tierOf(b, day)) tierPrevs[b.id] = await tierPrev(b, day);
+  if (seq !== ACC_SEQ || day !== iso(curDate)) return;
   const per = BARBERS.map(b => {
     const mine = rows.filter(r => r.barber_id === b.id), sum = mine.reduce((s, r) => s + r.amount, 0), rate = commRate(b);
-    const care = mine.reduce((s, r) => s + (r.crate === null ? r.care : 0), 0), share = mine.reduce((s, r) => s + shareOf(b, r), 0);
+    const care = mine.reduce((s, r) => s + (r.crate === null ? r.care : 0), 0);
+    const t = tierOf(b, day), prev = tierPrevs[b.id] || 0, base = mine.reduce((s, r) => s + tierBase(r), 0);
+    const bonus = tierBonus(b, t, prev, base);
+    const share = mine.reduce((s, r) => s + shareOf(b, r), 0) + bonus;
     total += sum; toBarbers += share;
-    return { b, n: mine.length, sum, rate, share, care, custom: mine.filter(isCustom).length };
+    return { b, n: mine.length, sum, rate, share, care, custom: mine.filter(isCustom).length, bonus, tier: t ? { cap: t.cap, hi: t.hi, month: prev + base } : null };
   });
   const other = rows.filter(r => !BARBERS.some(b => b.id === r.barber_id)), otherSum = other.reduce((s, r) => s + r.amount, 0);
   total += otherSum;
@@ -1179,7 +1217,7 @@ async function renderAcc(){
       <div class="l">عطر بوب — داخل بالدرج · اكبسي للتفصيل</div></div>`;
   document.getElementById("accBarbers").innerHTML =
     `<div class="acc-row head"><span>الحلاق</span><span>زباين</span><span class="num">المجموع</span><span class="num">حسابو</span><span class="num">للصالون</span></div>` +
-    per.map(x => `<div class="acc-row"><b>${x.b.name} <span class="muted">${Math.round(x.rate * 100)}%${x.care && x.rate > 0 && x.rate !== careRate() ? ` · عناية ${fmt(x.care)} عـ${Math.round(careRate() * 100)}%` : ""}${x.custom ? ` · ${x.custom} بنسبة خاصة` : ""}</span></b><span>${x.n}</span>
+    per.map(x => `<div class="acc-row"><b>${x.b.name} <span class="muted">${Math.round(x.rate * 100)}%${x.care && x.rate > 0 && x.rate !== careRate() ? ` · عناية ${fmt(x.care)} عـ${Math.round(careRate() * 100)}%` : ""}${x.custom ? ` · ${x.custom} بنسبة خاصة` : ""}${x.tier ? ` · تارجت ${fmt(x.tier.month)}/${fmt(x.tier.cap)}${x.bonus ? ` · فوقو ${Math.round(x.tier.hi * 100)}% +${fmt(x.bonus)}` : ""}` : ""}</span></b><span>${x.n}</span>
       <span class="num">${fmt(x.sum)}</span><b class="num">${fmt(x.share)}</b><span class="num">${fmt(x.sum - x.share)}</span></div>`).join("") +
     (otherSum ? `<div class="acc-row"><b>بلا حلاق</b><span>${other.length}</span><span class="num">${fmt(otherSum)}</span><b class="num">—</b><span class="num">${fmt(otherSum)}</span></div>` : "");
   const unpaid = real.filter(b => b.status === "خلص" && !(+b.amount > 0));
@@ -1229,6 +1267,7 @@ function buildReport(prev){
     L.push({ k: "h", r: x.b.name });
     A.rows.filter(r => r.barber_id === x.b.id).forEach(r => L.push({ k: "row", r: (r.what || "—") + (rateTag(r) ? " · " + rateTag(r) : "") + (r.usd > 0 ? ` · دفع ${r.usd}$` : ""), l: fmt(r.amount) }));
     L.push({ k: "sum", r: `المجموع (${x.n})`, l: fmt(x.sum) });
+    if (x.bonus) L.push({ k: "sum", r: `فوق التارجت ${Math.round(x.tier.hi * 100)}% (ضمن الحساب)`, l: "+" + fmt(x.bonus) });
     if (x.rate > 0 || x.share) L.push({ k: "sum", r: `حساب ${x.b.name}`, l: fmt(x.share) });
     L.push({ k: "sum", r: "للصالون", l: fmt(x.sum - x.share) });
     L.push({ k: "gap" });

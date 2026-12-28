@@ -123,11 +123,38 @@ function commissionOf(name, dateStr){
   if (name === "علاء" && dateStr && dateStr >= "2026-08-01") return 0.5;
   return +b.commission;
 }
+// تارجت شهري (من 1 January 2027 — علي): أول 15 مليون حلاقة بالشهر بنسبتو العادية (40%)، وكل شي فوقها 50%
+// نفس القاعدة بالاستقبال وبـ bob_drawer. الزيادة بتنحسب عالسطر اللي بيقطع فيه الحلاق الـ15 مليون وبعدو
+const TIERS = { "علي": { from: "2027-01-01", cap: 15000000, hi: 0.5 } };
+function cutRev(e){
+  const unit = e.sub === "آخر" ? 0 : (e.sub ? cutPriceAt(e.sub, e.entry_date) : priceAt(e.entry_date));
+  return (+e.count || 0) * unit + (+e.amount || 0);
+}
+let TIER_CACHE = { ref: null, len: -1, map: null };
+// شغل الحلاقة للحلاق من أول الشهر لقبل هالسطر (بترتيب التاريخ ثم وقت التسجيل)
+function tierPrevOf(e){
+  if (TIER_CACHE.ref !== ENTRIES || TIER_CACHE.len !== ENTRIES.length) {
+    const map = new Map(), acc = {};
+    ENTRIES.filter(x => x.type === "حلاقة" && TIERS[x.detail] && x.entry_date >= TIERS[x.detail].from)
+      .sort((a, b) => a.entry_date.localeCompare(b.entry_date) || String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.id).localeCompare(String(b.id)))
+      .forEach(x => { const k = x.detail + "|" + x.entry_date.slice(0, 7); map.set(x.id, acc[k] || 0); acc[k] = (acc[k] || 0) + cutRev(x); });
+    TIER_CACHE = { ref: ENTRIES, len: ENTRIES.length, map };
+  }
+  if (e.id != null && TIER_CACHE.map.has(e.id)) return TIER_CACHE.map.get(e.id);
+  // سطر مو بالقائمة (معاينة قبل الحفظ): كل اللي قبل يومو بنفس الشهر
+  return ENTRIES.filter(x => x.type === "حلاقة" && x.detail === e.detail && x.entry_date.slice(0, 7) === e.entry_date.slice(0, 7) && x.entry_date < e.entry_date).reduce((s, x) => s + cutRev(x), 0);
+}
+function tierExtra(e, rev){
+  const t = TIERS[e.detail];
+  if (!t || !e.entry_date || e.entry_date < t.from) return 0;
+  const prev = tierPrevOf(e), lo = commissionOf(e.detail, e.entry_date);
+  const over = x => Math.max(0, x - t.cap) * (t.hi - lo);
+  return Math.round(over(prev + rev)) - Math.round(over(prev));
+}
 function calc(e){
   if (e.type === "حلاقة") {
-    const unit = e.sub === "آخر" ? 0 : (e.sub ? cutPriceAt(e.sub, e.entry_date) : priceAt(e.entry_date));
-    const rev = (+e.count || 0) * unit + (+e.amount || 0);
-    const comm = Math.round(rev * commissionOf(e.detail, e.entry_date));
+    const rev = cutRev(e);
+    const comm = Math.round(rev * commissionOf(e.detail, e.entry_date)) + tierExtra(e, rev);
     return { rev, comm, net: rev - comm, usd: 0 };
   }
   if (e.type === "خدمة") {
