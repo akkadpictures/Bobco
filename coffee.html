@@ -68,6 +68,7 @@ header .sub{color:#fff;font-size:1.05rem;font-weight:400}
 /* البطاقات — ظاهرة دايماً فوق */
 .cards{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr 1fr;gap:10px;margin-bottom:14px}
 body.simple .cards{grid-template-columns:repeat(3,1fr)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:-4px 0 14px}
 body.simple .card.box{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between}
 body.simple .card.box .s{display:none}
 .card{background:#fff;border-radius:18px;padding:16px 16px 14px;text-align:start;display:flex;flex-direction:column;gap:6px;box-shadow:0 1px 2px rgba(15,15,15,.05);transition:transform .12s}
@@ -294,6 +295,11 @@ body.simple .adv{display:none!important}
     <button class="card" onclick="showView('day')"><span class="l" id="lSales">مبيعات اليوم</span><span class="v num" id="cSales">0</span><span class="s" id="cSalesS">&nbsp;</span></button>
     <button class="card exp" onclick="showView('exp')"><span class="l" id="lExp">مصاريف اليوم</span><span class="v num" id="cExp">0</span><span class="s" id="cExpS">&nbsp;</span></button>
     <button class="card net" onclick="showView('day')"><span class="l">الصافي</span><span class="v num" id="cNet">0</span><span class="s">مبيعات − مصاريف</span></button>
+  </div>
+  <!-- آخر اليوم: كاش الدرج بينقسم على مصنّفين — الكوست والربح (مجموعهن = صندوق اليوم) -->
+  <div class="split">
+    <button class="card" onclick="showView('day')"><span class="l">🫙 حطّ بالكوست</span><span class="v num" id="cCost">0</span><span class="s" id="cCostS">&nbsp;</span></button>
+    <button class="card net" onclick="showView('day')"><span class="l">💰 حطّ بالربح</span><span class="v num" id="cProf">0</span><span class="s" id="cProfS">&nbsp;</span></button>
   </div>
 
   <nav class="tabs">
@@ -576,6 +582,12 @@ function calc(rows){
   A.cashNet = A.cashSales - A.expSum - A.supPaySum;   // اللي لازم يزيد عالدرج (الدفعة للمورّد بتطلع من الدرج)
   return A;
 }
+function splitOf(A){
+  const matOut = A.tillExp.filter(isMaterial).reduce((s, r) => s + +r.amount, 0) + A.supPaySum;
+  const sal = A.tillExp.filter(r => !isMaterial(r)).reduce((s, r) => s + +r.amount, 0);
+  const cost = A.cost - matOut;
+  return { cost, profit: A.cashNet - cost, matOut, sal };
+}
 function longDate(isoStr){ const d = new Date(isoStr + "T12:00:00"); return `${AR_DAYS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`; }
 function renderCards(){
   const A = calc(TODAY), t = bizToday(), d = new Date(t + "T12:00:00");
@@ -593,6 +605,15 @@ function renderCards(){
   document.getElementById("cNet").nextElementSibling.textContent = "مبيعات − مصاريف";
   document.getElementById("cExp").textContent = nl(A.expSum - sal);
   document.getElementById("cExpS").textContent = sal ? `+ كبيرة ${nl(sal)}` : (A.debtSum ? `+ دين ${nl(A.debtSum)}` : " ");
+  // المصنّفين آخر اليوم: للكوست = كلفة الكاسات − المواد اللي انشرت من الدرج اليوم (ودفعات الموردين)
+  // للربح = الباقي من كاش اليوم (بعد الرواتب). المجموع = صندوق اليوم بالزبط
+  const S = splitOf(A);
+  document.getElementById("cCost").textContent = nl(S.cost);
+  document.getElementById("cCost").previousElementSibling.textContent = S.cost < 0 ? "🫙 خود من الكوست" : "🫙 حطّ بالكوست";
+  document.getElementById("cProf").previousElementSibling.textContent = A.cashNet - S.cost < 0 ? "💰 خود من الربح" : "💰 حطّ بالربح";
+  document.getElementById("cCostS").textContent = S.matOut ? `كلفة ${nl(A.cost)} − مواد انشرت ${nl(S.matOut)}` : `كلفة ${A.cups} كاسة`;
+  document.getElementById("cProf").textContent = nl(S.profit);
+  document.getElementById("cProfS").textContent = (S.sal ? `بعد رواتب ${nl(S.sal)}` : "مبيعات − كلفة") + (A.usd ? ` · بلا الدولار` : "");
 }
 
 /* ---------- المنيو ---------- */
@@ -1224,7 +1245,10 @@ async function openReport(){
   if (opExp) L.push({ k: "sum", r: "مصاريف", l: "−" + nl(opExp), neg: true });
   L.push({ k: "big", r: "صافي الكوفي اليوم", l: nl(A.sales - opExp) });
   if (DAY >= COST_FROM && A.cost){
-    L.push({ k: "sum", r: "صندوق الكوست (كلفة الكاسات)", l: nl(A.cost) });
+    const S = splitOf(A);
+    L.push({ k: "big", r: "🫙 حطّ بمصنّف الكوست", l: nl(S.cost) });
+    L.push({ k: "big", r: "💰 حطّ بمصنّف الربح", l: nl(S.profit) });
+    L.push({ k: "sum", r: "كلفة الكاسات", l: nl(A.cost) });
     L.push({ k: "sum", r: "صندوق الربح (مبيعات − كلفة)", l: nl(A.gross) });
     if (A.staffCups) L.push({ k: "sum", r: `ستاف: ${A.staffCups} كاسة`, l: nl(A.staffVal) });
     if (A.noCost) L.push({ k: "sum", r: `بلا كلفة: ${A.noCost} كاسة`, l: nl(A.noCostVal) });
