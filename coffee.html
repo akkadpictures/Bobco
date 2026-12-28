@@ -79,6 +79,11 @@ body.simple .card.box .s{display:none}
 .card.box{background:#fff;border-radius:18px}
 .card.box .l,.card.box .s{color:var(--olive);opacity:.75}.card.box .v{color:var(--olive);font-weight:400}
 .card.box .v{font-size:2.1rem}
+.card.box.two{display:grid!important;grid-template-columns:1fr 1fr;grid-template-areas:none!important;gap:4px 14px;align-items:start}
+.card.box.two .half{display:flex;flex-direction:column;gap:4px;grid-area:auto!important}
+.card.box.two .half + .half{border-inline-start:1px solid var(--line);padding-inline-start:14px}
+.card.box.two .v{font-size:1.9rem;grid-area:auto!important}
+.card.box.two .s{grid-column:1/-1;grid-area:auto!important;display:block!important}
 .card.exp .v{color:var(--neg)}
 
 /* التابات */
@@ -290,7 +295,10 @@ body.simple .adv{display:none!important}
 
   <!-- البطاقات -->
   <div class="cards">
-    <button class="card box" onclick="FULL && showView('box')"><span class="l">الصندوق الكلي</span><span class="v num" id="cBox">—</span><span class="s" id="cBoxS">ليرة جديدة</span></button>
+    <button class="card box two" onclick="showView('day')">
+      <span class="half"><span class="l">🫙 صندوق الكوست</span><span class="v num" id="cBoxC">—</span></span>
+      <span class="half"><span class="l">💰 صندوق الربح</span><span class="v num" id="cBoxP">—</span></span>
+      <span class="s" id="cBoxS">&nbsp;</span></button>
     <button class="card adv" onclick="showView('box')"><span class="l">صندوق اليوم</span><span class="v num" id="cToday">0</span><span class="s" id="cTodayS">&nbsp;</span></button>
     <button class="card" onclick="showView('day')"><span class="l" id="lSales">مبيعات اليوم</span><span class="v num" id="cSales">0</span><span class="s" id="cSalesS">&nbsp;</span></button>
     <button class="card exp" onclick="showView('exp')"><span class="l" id="lExp">مصاريف اليوم</span><span class="v num" id="cExp">0</span><span class="s" id="cExpS">&nbsp;</span></button>
@@ -463,7 +471,10 @@ const pickWhere = (cur, w) => w.startsWith("كرسي") ? (cur === w ? SHOP : w) 
 function setWhere(w){ WHERE = pickWhere(WHERE, w); document.getElementById("where").innerHTML = whereHtml(WHERE, "setWhere"); }
 
 let ITEMS = [], CAT = null, CART = [], PAY = "cash", XPAY = "till", SUPS = [], SUPROWS = [];
-let DAY = bizToday(), ROWS = [], TODAY = [], BOX = null, REPORT = null;
+let DAY = bizToday(), ROWS = [], TODAY = [], BOX = null, REPORT = null, SPLITBOX = null;
+// صندوق الكوست وصندوق الربح بلّشو 28 December 2026. الافتتاح: راتب الباريستا لأول 3 أيام من الأسبوع (من المصاري القديمة) انحط بصندوق الربح
+// لحتى يطلع راتب الأسبوع كامل منو. باقي المصاري القديمة ما بتفوت بالنظام — على الهامش
+const SPLIT = { from: "2026-12-28", profitOpen: 300000, costOpen: 0 };
 
 /* ---------- الدخول (محفوظ عالجهاز دايماً متل الاستقبال) ---------- */
 const REM_KEY = "bobco_coffee", REM_MS = 3650 * 864e5; // الجهاز محفوظ لحد «خروج»
@@ -540,6 +551,9 @@ async function loadBox(){
   const out = tillOut.reduce((s, r) => s + +r.amount, 0);
   const base = anchor ? +anchor.amount : 0, baseUsd = anchor ? (+anchor.usd || 0) : 0;
   BOX = { anchor, cashIn, usdIn, out, tillOut, base, baseUsd, lira: base + cashIn - out, usd: baseUsd + usdIn };
+  const { data: sp } = await db.from("coffee_sales").select("kind,pay,amount,usd,items,what,note").gte("sale_date", SPLIT.from).neq("kind", "count");
+  const S = splitOf(calc(sp || []));
+  SPLITBOX = { cost: SPLIT.costOpen + S.cost, profit: SPLIT.profitOpen + S.profit };
 }
 function calc(rows){
   const sales = rows.filter(r => r.kind === "sale");
@@ -595,8 +609,13 @@ function renderCards(){
   const isT = DAY === t; document.getElementById("lSales").textContent = isT ? "مبيعات اليوم" : "مبيعات"; document.getElementById("lExp").textContent = isT ? "مصاريف اليوم" : "مصاريف";
   document.getElementById("cToday").textContent = nl(A.cashNet);
   document.getElementById("cTodayS").textContent = "كاش − مصاريف";
-  document.getElementById("cBox").textContent = BOX ? nl(BOX.lira) : "—";
-  document.getElementById("cBoxS").textContent = (BOX && BOX.usd ? `+ ${BOX.usd}$ · ` : "") + "ليرة جديدة";
+  // الصندوقين من يوم ما بلّش النظام (SPLIT.from). المصاري اللي كانت قبل = «على الهامش» — برّا الصندوقين
+  if (SPLITBOX) {
+    document.getElementById("cBoxC").textContent = nl(SPLITBOX.cost);
+    document.getElementById("cBoxP").textContent = nl(SPLITBOX.profit);
+    const side = BOX ? BOX.lira - SPLITBOX.cost - SPLITBOX.profit : null;
+    document.getElementById("cBoxS").textContent = BOX ? `الدرج كلّو ${nl(BOX.lira)}${BOX.usd ? ` + ${BOX.usd}$` : ""} · منهن ${nl(side)} قديم على الهامش` : " ";
+  }
   document.getElementById("cSales").textContent = nl(A.sales);
   document.getElementById("cSalesS").textContent = `${A.cups} كاسة` + (A.usd ? ` · منها ${A.usd}$` : "");
   document.getElementById("cExp").textContent = nl(A.expSum);
