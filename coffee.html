@@ -86,6 +86,9 @@ body.simple .card.box .s{display:none}
 .card.box.two .half + .half{border-inline-start:1px solid var(--line);padding-inline-start:14px}
 .card.box.two .v{font-size:1.9rem;grid-area:auto!important}
 .card.box.two .s{grid-column:1/-1;grid-area:auto!important;display:block!important}
+.card.box.two .tot{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;padding-bottom:8px;margin-bottom:4px;border-bottom:1px solid var(--line)}
+.card.box.two .tot .v{font-size:2.1rem}
+.card.box.two .half .v{font-size:1.5rem}
 .card.exp .v{color:var(--neg)}
 
 /* التابات */
@@ -298,6 +301,7 @@ body.simple .adv{display:none!important}
   <!-- البطاقات -->
   <div class="cards">
     <button class="card box two" onclick="showView('day')">
+      <span class="tot"><span class="l">الصندوق الكلي</span><span class="v num" id="cBox">—</span></span>
       <span class="half"><span class="l">🫙 صندوق الكوست</span><span class="v num" id="cBoxC">—</span></span>
       <span class="half"><span class="l">💰 صندوق الربح</span><span class="v num" id="cBoxP">—</span></span>
       <span class="s" id="cBoxS">&nbsp;</span></button>
@@ -474,9 +478,9 @@ function setWhere(w){ WHERE = pickWhere(WHERE, w); document.getElementById("wher
 
 let ITEMS = [], CAT = null, CART = [], PAY = "cash", XPAY = "till", SUPS = [], SUPROWS = [];
 let DAY = bizToday(), ROWS = [], TODAY = [], BOX = null, REPORT = null, SPLITBOX = null, DEBT = null;
-// صندوق الكوست وصندوق الربح بلّشو 28 December 2026. الافتتاح: راتب الباريستا لأول 3 أيام من الأسبوع (من المصاري القديمة) انحط بصندوق الربح
-// لحتى يطلع راتب الأسبوع كامل منو. باقي المصاري القديمة ما بتفوت بالنظام — على الهامش
-const SPLIT = { from: "2026-12-28", profitOpen: 300000, costOpen: 0 };
+// الافتتاح 28/12 (اتفاق الباريستا مع زيد): الصندوق قبل اليوم 1,765,000 — منو 260,000 راتب 3 أيام عصندوق الربح، والباقي 1,505,000 عصندوق الكوست
+// آخر الأسبوع: إذا الربح ما كفّى الراتب (600,000)، الباقي بينسحب من الكوست
+const SPLIT = { from: "2026-12-28", profitOpen: 260000, costOpen: 1505000 };
 
 /* ---------- الدخول (محفوظ عالجهاز دايماً متل الاستقبال) ---------- */
 const REM_KEY = "bobco_coffee", REM_MS = 3650 * 864e5; // الجهاز محفوظ لحد «خروج»
@@ -621,8 +625,9 @@ function renderCards(){
   if (SPLITBOX) {
     document.getElementById("cBoxC").textContent = nl(SPLITBOX.cost);
     document.getElementById("cBoxP").textContent = nl(SPLITBOX.profit);
-    const side = BOX ? BOX.lira - SPLITBOX.cost - SPLITBOX.profit : null;
-    document.getElementById("cBoxS").textContent = BOX ? `الدرج كلّو ${nl(BOX.lira)}${BOX.usd ? ` + ${BOX.usd}$` : ""} · منهن ${nl(side)} قديم على الهامش` : " ";
+    document.getElementById("cBox").textContent = BOX ? nl(BOX.lira) + (BOX.usd ? ` + ${BOX.usd}$` : "") : "—";
+    const gap = BOX ? BOX.lira - SPLITBOX.cost - SPLITBOX.profit : 0;
+    document.getElementById("cBoxS").textContent = gap ? `⚠️ الصندوق الكلي ${gap > 0 ? "أكتر" : "أقل"} من الصندوقين بـ ${nl(Math.abs(gap))} (من عدّ الدرج)` : "الكلي = الكوست + الربح";
   }
   document.getElementById("cSales").textContent = nl(A.sales);
   document.getElementById("cSalesS").textContent = `${A.cups} كاسة` + (A.usd ? ` · منها ${A.usd}$` : "");
