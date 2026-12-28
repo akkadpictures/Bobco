@@ -608,11 +608,11 @@ function renderCards(){
   // المصنّفين آخر اليوم: للكوست = كلفة الكاسات − المواد اللي انشرت من الدرج اليوم (ودفعات الموردين)
   // للربح = الباقي من كاش اليوم (بعد الرواتب). المجموع = صندوق اليوم بالزبط
   const S = splitOf(A);
-  document.getElementById("cCost").textContent = nl(S.cost);
+  document.getElementById("cCost").textContent = nl(Math.abs(S.cost));
   document.getElementById("cCost").previousElementSibling.textContent = S.cost < 0 ? "🫙 خود من الكوست" : "🫙 حطّ بالكوست";
   document.getElementById("cProf").previousElementSibling.textContent = A.cashNet - S.cost < 0 ? "💰 خود من الربح" : "💰 حطّ بالربح";
   document.getElementById("cCostS").textContent = S.matOut ? `كلفة ${nl(A.cost)} − مواد انشرت ${nl(S.matOut)}` : `كلفة ${A.cups} كاسة`;
-  document.getElementById("cProf").textContent = nl(S.profit);
+  document.getElementById("cProf").textContent = nl(Math.abs(S.profit));
   document.getElementById("cProfS").textContent = (S.sal ? `بعد رواتب ${nl(S.sal)}` : "مبيعات − كلفة") + (A.usd ? ` · بلا الدولار` : "");
 }
 
