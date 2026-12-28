@@ -323,9 +323,9 @@ body.simple .adv{display:none!important}
           <button class="pay on" data-p="cash" onclick="setPay('cash')">كاش</button>
           <button class="pay adv" data-p="usd" onclick="setPay('usd')">دولار</button>
           <button class="pay" data-p="treat" onclick="setPay('treat')">ضيافة</button>
-          <button class="pay" data-p="staff" onclick="setPay('staff')">ستاف (بالكلفة)</button>
+          <button class="pay" data-p="staff" onclick="setPay('staff')">ستاف</button>
         </div>
-        <div class="usdrow" id="staffRow"><div class="chips" id="staffChips"></div><p class="hint" style="margin:6px 0 0">مشروب للفريق: بيدفع الكلفة بس، وبتفوت عصندوق الكوست</p></div>
+        <div class="usdrow" id="staffRow"><div class="chips" id="staffChips"></div><input id="staffIn" type="number" inputmode="numeric" min="0" style="margin-top:8px" oninput="renderCart()"><p class="hint" style="margin:6px 0 0" id="staffHint"></p></div>
         <div class="usdrow" id="usdRow"><input id="usdIn" type="number" inputmode="decimal" min="0" step="0.5" placeholder="كم دولار انقبض؟"></div>
         <div class="total"><span id="totLbl">المجموع</span><b class="num" id="tot">0</b></div>
         <button class="go" id="goBtn" onclick="checkout()" disabled>سجّل</button>
@@ -631,7 +631,7 @@ function setPay(p){
   document.querySelectorAll(".pay").forEach(b => b.classList.toggle("on", b.dataset.p === p));
   document.getElementById("usdRow").classList.toggle("on", p === "usd");
   document.getElementById("staffRow").classList.toggle("on", p === "staff");
-  if (p !== "staff") STAFF_WHO = "";
+  if (p !== "staff") { STAFF_WHO = ""; document.getElementById("staffIn").value = ""; }
   document.getElementById("staffChips").innerHTML = STAFF.map(n => `<button class="chip ${STAFF_WHO === n ? "on" : ""}" onclick="STAFF_WHO='${n}';setPay('staff')">${n}</button>`).join("");
   if (p !== "usd") document.getElementById("usdIn").value = "";
   renderCart();
@@ -645,6 +645,8 @@ const adjLabel = () => ADJ > 0 ? "زيادة" : "خصم" + (ADJ_WHY ? ` ${ADJ_WH
 const cartSum = () => Math.max(0, CART.reduce((s, l) => s + l.price * l.qty, 0) + ADJ);
 const cartCost = () => CART.reduce((s, l) => s + (l.cost != null ? l.cost : 0) * l.qty, 0);
 const cartNoCost = () => CART.filter(l => l.cost == null);
+// سعر الستاف: بيكتبو الباريستا (ليرة جديدة) — الكلفة بتفوت عالكوست والباقي ربح
+const staffAmt = () => { const v = document.getElementById("staffIn").value; return v === "" ? null : Math.round(+v * K); };
 const cartQty = () => CART.reduce((s, l) => s + l.qty, 0);
 function renderCart(){
   document.getElementById("lines").innerHTML = CART.length ? CART.map((l, i) => `
@@ -656,14 +658,19 @@ function renderCart(){
   const sum = cartSum(), q = cartQty();
   document.getElementById("adjLine").innerHTML = ADJ ? `<div class="adjrow"><b>${esc(adjLabel())}</b><span><span class="num">${ADJ < 0 ? "−" : "+"}${nl(Math.abs(ADJ))}</span><button class="x" onclick="ADJ=0;ADJ_WHY=null;ADJ_WHO='';renderCart()">شيل</button></span></div>` : "";
   document.getElementById("adjBtn").style.display = CART.length ? "block" : "none";
-  document.getElementById("tot").textContent = PAY === "treat" ? "0" : PAY === "staff" ? nl(cartCost()) : nl(sum);
-  document.getElementById("totLbl").textContent = PAY === "treat" ? `ضيافة (قيمتها ${nl(sum)})` : PAY === "staff" ? `ستاف${STAFF_WHO ? " — " + STAFF_WHO : ""} · بالكلفة (سعرها ${nl(sum)})` : "المجموع";
+  const sa = staffAmt();
+  if (PAY === "staff") {
+    const si = document.getElementById("staffIn"); si.placeholder = `السعر للستاف — الكلفة ${nl(cartCost())}`;
+    document.getElementById("staffHint").textContent = `الكلفة ${nl(cartCost())} بتفوت عصندوق الكوست` + (sa !== null ? (sa >= cartCost() ? ` · الربح ${nl(sa - cartCost())}` : " · ⚠️ أقل من الكلفة") : " · اكتب شو دفع");
+  }
+  document.getElementById("tot").textContent = PAY === "treat" ? "0" : PAY === "staff" ? (sa !== null ? nl(sa) : "—") : nl(sum);
+  document.getElementById("totLbl").textContent = PAY === "treat" ? `ضيافة (قيمتها ${nl(sum)})` : PAY === "staff" ? `ستاف${STAFF_WHO ? " — " + STAFF_WHO : ""} (سعرها ${nl(sum)})` : "المجموع";
   const go = document.getElementById("goBtn");
   go.disabled = !CART.length;
   go.textContent = CART.length ? `سجّل ${q} ${q === 1 ? "كاسة" : "كاسات"}` : "سجّل";
   document.getElementById("mbar").classList.toggle("hide", !CART.length);
   document.getElementById("mbarL").textContent = `الطلب · ${q}`;
-  document.getElementById("mbarR").textContent = PAY === "treat" ? "ضيافة" : PAY === "staff" ? nl(cartCost()) : nl(sum);
+  document.getElementById("mbarR").textContent = PAY === "treat" ? "ضيافة" : PAY === "staff" ? (sa !== null ? nl(sa) : "ستاف") : nl(sum);
   renderMenu();
 }
 function openOrder(){ document.getElementById("order").classList.add("open"); }
@@ -755,7 +762,8 @@ async function checkout(){
   if (PAY === "staff") {
     if (!STAFF_WHO) return toast("اختار مين من الفريق");
     const nc = cartNoCost(); if (nc.length) return toast(`${nc[0].name} ما إلو كلفة — ما بينفع بالكلفة`);
-    if (ADJ) return toast("ستاف بالكلفة ما بياخد خصم — شيل الخصم");
+    if (ADJ) return toast("ستاف ما بياخد خصم — اكتب السعر اللي دفعو");
+    if (staffAmt() === null) { document.getElementById("staffIn").focus(); return toast("اكتب السعر اللي دفعو"); }
   }
   if (!WHERE && PAY !== "staff") { document.getElementById("where").innerHTML = whereHtml(null, "setWhere", true); document.getElementById("where").scrollIntoView({ block: "center", behavior: "smooth" }); return toast("اختار: على الماشي ولا زبون المحل؟"); }
   DAY = bizToday();
@@ -765,10 +773,12 @@ async function checkout(){
   const staff = PAY === "staff";
   const row = {
     sale_date: bizToday(), kind: "sale", pay: staff ? "cash" : PAY, what: staff ? STAFF_W : WHERE,
+    // ستاف: كل كاسة بكلفتها + سطر «سعر ستاف» بالفرق (الربح) — هيك المجموع = اللي دفعو، والتعديل بعدين ما بيخرّبو
     items: CART.map(l => staff ? { name: l.name, price: l.cost, list: l.price, cost: l.cost, qty: l.qty, staff: true }
       : Object.assign({ name: l.name, price: l.price, qty: l.qty }, l.cost != null ? { cost: l.cost } : {}))
-      .concat(ADJ && !staff ? [{ name: adjLabel(), price: ADJ, qty: 1, adj: true, why: ADJ < 0 ? ADJ_WHY : null, who: ADJ < 0 ? ADJ_WHO : null }] : []),
-    amount: PAY === "treat" ? 0 : staff ? cartCost() : cartSum(), usd,
+      .concat(ADJ && !staff ? [{ name: adjLabel(), price: ADJ, qty: 1, adj: true, why: ADJ < 0 ? ADJ_WHY : null, who: ADJ < 0 ? ADJ_WHO : null }] : [])
+      .concat(staff && staffAmt() !== cartCost() ? [{ name: `سعر ستاف — ${STAFF_WHO}`, price: staffAmt() - cartCost(), qty: 1, adj: true, why: "ستاف", who: STAFF_WHO }] : []),
+    amount: PAY === "treat" ? 0 : staff ? staffAmt() : cartSum(), usd,
     note: staff ? `استهلاك داخلي — ${STAFF_WHO}` : null
   };
   const { data, error } = await db.from("coffee_sales").insert(row).select().single();
@@ -1088,7 +1098,7 @@ async function loadDay(){
     h += `<div class="panel"><h4>صندوق الكوست · صندوق الربح</h4>
       <div class="row"><div><b>صندوق الكوست</b><small>كلفة الكاسات اللي انباعت — للحليب والبن والسيروبات…</small></div><div class="amt num">${nl(A.cost)}</div></div>
       <div class="row"><div><b>صندوق الربح</b><small>المبيعات − الكلفة${A.treatCups ? " · الضيافة بتنقص منو" : ""}</small></div><div class="amt num">${nl(A.gross)}</div></div>
-      ${A.staffCups ? `<div class="row"><div><b>ستاف بالكلفة</b><small>${A.staffCups} كاسة — فاتت عالكوست</small></div><div class="amt num">${nl(A.staffVal)}</div></div>` : ""}
+      ${A.staffCups ? `<div class="row"><div><b>ستاف</b><small>${A.staffCups} كاسة — الكلفة عالكوست والباقي ربح</small></div><div class="amt num">${nl(A.staffVal)}</div></div>` : ""}
       ${A.noCost ? `<div class="row"><div><b>بلا كلفة</b><small>${A.noCost} كاسة (يدوي أو صنف ما إلو كلفة) — ما دخلت بالحساب</small></div><div class="amt num">${nl(A.noCostVal)}</div></div>` : ""}
       <div class="row total-row"><div><b>من ${dm(mFirst)} لـ ${dm(DAY)}</b><small>${M.cups} كاسة</small></div><div class="amt num"></div></div>
       <div class="row"><div><b>الكلفة المفروضة</b><small>حسب المنيو</small></div><div class="amt num">${nl(M.cost)}</div></div>
@@ -1216,7 +1226,7 @@ async function openReport(){
   if (DAY >= COST_FROM && A.cost){
     L.push({ k: "sum", r: "صندوق الكوست (كلفة الكاسات)", l: nl(A.cost) });
     L.push({ k: "sum", r: "صندوق الربح (مبيعات − كلفة)", l: nl(A.gross) });
-    if (A.staffCups) L.push({ k: "sum", r: `ستاف بالكلفة: ${A.staffCups} كاسة`, l: nl(A.staffVal) });
+    if (A.staffCups) L.push({ k: "sum", r: `ستاف: ${A.staffCups} كاسة`, l: nl(A.staffVal) });
     if (A.noCost) L.push({ k: "sum", r: `بلا كلفة: ${A.noCost} كاسة`, l: nl(A.noCostVal) });
   }
   if (salary) L.push({ k: "sum", r: "مصاريف كبيرة (طلعت من الصندوق)", l: "−" + nl(salary), neg: true });
