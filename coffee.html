@@ -601,6 +601,11 @@ function calc(rows){
   A.cashNet = A.cashSales - A.expSum - A.supPaySum;   // اللي لازم يزيد عالدرج (الدفعة للمورّد بتطلع من الدرج)
   return A;
 }
+// مصنّفات اليوم: بس من البيع — الكوست = كلفة الكاسات اللي انباعت اليوم، والربح = الباقي من الكاش اللي انقبض
+// المشتريات والراتب ما بتنطرح من مصنّفات اليوم، بتطلع من الصندوق الكلي (الكوست أو الربح) — splitOf تحت
+function daySplitOf(A){
+  return { cost: A.cost, profit: A.cashSales - A.cost };
+}
 function splitOf(A){
   const matOut = A.tillExp.filter(isMaterial).reduce((s, r) => s + +r.amount, 0) + A.supPaySum;
   const sal = A.tillExp.filter(r => !isMaterial(r)).reduce((s, r) => s + +r.amount, 0);
@@ -638,15 +643,14 @@ function renderCards(){
     document.getElementById("cNet").nextElementSibling.textContent = "مبيعات − كلفة";
     document.getElementById("cNet").previousElementSibling.textContent = "ربح اليوم";
   } else document.getElementById("cNet").previousElementSibling.textContent = "الصافي";
-  // المصنّفين آخر اليوم: للكوست = كلفة الكاسات − المواد اللي انشرت من الدرج اليوم (ودفعات الموردين)
-  // للربح = الباقي من كاش اليوم (بعد الرواتب). المجموع = صندوق اليوم بالزبط
-  const S = splitOf(A);
+  // مصنّفات اليوم من البيع بس: الكوست = كلفة الكاسات، والربح = الباقي. المشتريات والراتب بيطلعو من الصندوق الكلي
+  const S = daySplitOf(A);
   document.getElementById("cCost").textContent = nl(Math.abs(S.cost));
-  document.getElementById("cCost").previousElementSibling.textContent = S.cost < 0 ? "🫙 خود من الكوست" : "🫙 حطّ بالكوست";
-  document.getElementById("cProf").previousElementSibling.textContent = A.cashNet - S.cost < 0 ? "💰 خود من الربح" : "💰 حطّ بالربح";
-  document.getElementById("cCostS").textContent = S.matOut ? `كلفة ${nl(A.cost)} − مواد انشرت ${nl(S.matOut)}` : `كلفة ${A.cups} كاسة`;
+  document.getElementById("cCost").previousElementSibling.textContent = "🫙 حطّ بالكوست";
+  document.getElementById("cProf").previousElementSibling.textContent = S.profit < 0 ? "💰 خود من الربح" : "💰 حطّ بالربح";
+  document.getElementById("cCostS").textContent = `كلفة ${A.cups} كاسة`;
   document.getElementById("cProf").textContent = nl(Math.abs(S.profit));
-  document.getElementById("cProfS").textContent = (S.sal ? `بعد رواتب ${nl(S.sal)}` : "مبيعات − كلفة") + (A.usd ? ` · بلا الدولار` : "");
+  document.getElementById("cProfS").textContent = "مبيعات − كلفة";
 }
 
 /* ---------- المنيو ---------- */
@@ -1279,7 +1283,7 @@ async function openReport(){
   if (DAY >= COST_FROM) L.push({ k: "big", r: "ربح الكاسات اليوم (مبيعات − كلفة)", l: nl(A.gross + A.noCostVal) });
   else L.push({ k: "big", r: "صافي الكوفي اليوم", l: nl(A.sales - opExp) });
   if (DAY >= COST_FROM && A.cost){
-    const S = splitOf(A);
+    const S = daySplitOf(A);
     L.push({ k: "big", r: "🫙 حطّ بمصنّف الكوست", l: nl(S.cost) });
     L.push({ k: "big", r: "💰 حطّ بمصنّف الربح", l: nl(S.profit) });
     L.push({ k: "sum", r: "كلفة الكاسات", l: nl(A.cost) });
