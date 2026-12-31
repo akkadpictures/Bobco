@@ -461,7 +461,7 @@ const lineCost = i => (i.adj ? 0 : (i.cost != null ? +i.cost * (+i.qty || 0) : 0
 const rowCost = r => (r.items || []).reduce((s, i) => s + lineCost(i), 0);
 const rowNoCost = r => (r.items || []).filter(i => !i.adj && i.cost == null).reduce((s, i) => s + (+i.qty || 0), 0);
 // مصروف مواد (بيطلع من صندوق الكوست): كل مصروف ما عدا الرواتب والسلف
-const isMaterial = r => r.kind === "expense" && !/راتب|سلفة/.test(r.what || "");
+const isMaterial = r => r.kind === "expense" && !/راتب|سلفة|عدنان|باريستا|بريستا/.test(r.what || "");
 let WHERE = null;
 function whereHtml(sel, fn, need){
   const togo = sel === TOGO || sel === "خارجي", shop = !!sel && !togo;
@@ -884,7 +884,7 @@ function renderExp(){
   const list = A.exps;
   document.getElementById("expList").innerHTML = `<h4>مصاريف اليوم <span class="num">${nl(A.expSum - bigSum(A.tillExp))}</span></h4>` + (list.length ? list.map(r => `
     <div class="row click" onclick="editExpense('${r.id}')">
-      <div><b>${esc(r.what || "مصروف")}${r.pay !== "debt" && isBig(r) ? `<span class="tag debt">كبير — مش من اليوم</span>` : ""}${r.pay === "debt" ? `<span class="tag debt">دين${supOf(r) ? " · " + esc(supOf(r)) : ""}</span>` : ""}</b><small>${tm(r)}${r.note ? " · " + esc(r.note) : ""}</small></div>
+      <div><b>${esc(r.what || "مصروف")}${r.pay !== "debt" && isBig(r) ? `<span class="tag debt">كبير — مش من اليوم</span>` : ""}${r.pay === "debt" ? `<span class="tag debt">دين${supOf(r) ? " · " + esc(supOf(r)) : ""}</span>` : ""}${r.pay !== "debt" && (r.sale_date || DAY) >= COST_FROM ? `<span class="tag">${isMaterial(r) ? "من الكوست" : "من الربح"}</span>` : ""}</b><small>${tm(r)}${r.note ? " · " + esc(r.note) : ""}</small></div>
       <div class="amt num ${r.pay === "debt" ? "" : "neg"}">${r.pay === "debt" ? "" : "−"}${nl(r.amount)}</div></div>`).join("")
     + (A.debtSum ? `<div class="row"><div><b>دين عالمورّد اليوم</b><small>مسجّل بس، ما انطرح من الصندوق</small></div><div class="amt num">${nl(A.debtSum)}</div></div>` : "")
     : `<p class="empty">ما في مصاريف لليوم</p>`);
