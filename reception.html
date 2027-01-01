@@ -1519,14 +1519,14 @@ function openPay(id, kind){
   let html;
   if (kind === "perfume"){
     const q = p ? (+p.qty || 1) : 1;
-    payState.cur = p ? (perfSyp(p) ? "SYP" : "USD") : "USD";
+    payState.cur = (p && !perfSyp(p)) ? "USD" : "SYP";   // من 1/1/2027: ما منقبض دولار من الزبون
     html = `<h3>${p ? "تعديل بيع عطر بوب" : "بيع عطر بوب"} — ${dayTxt}</h3>
       <input type="hidden" id="payWhat" value="${PERFUME.name}">
       <div class="frow"><label>كم قنينة</label><div style="display:flex;gap:8px;align-items:center">
         <button class="chip" onclick="perfQtyStep(-1)">−</button><b id="payQty" style="min-width:34px;text-align:center;font-size:1.1rem">${q}</b><button class="chip" onclick="perfQtyStep(1)">+</button></div></div>
       <div class="frow"><label>السعر بالدولار — المجموع ($)</label><input id="payAmount" inputmode="decimal" value="${p ? perfVal(p) : PERFUME.usd}"></div>
       <div class="frow"><label>انقبض بـ</label><div class="chips" id="payCur">
-        <button class="chip ${payState.cur === "USD" ? "on" : ""}" data-c="USD" onclick="payCur(this)">دولار $</button>
+        ${payState.cur === "USD" ? `<button class="chip on" data-c="USD" onclick="payCur(this)">دولار $</button>` : ""}
         <button class="chip ${payState.cur === "SYP" ? "on" : ""}" data-c="SYP" onclick="payCur(this)">ليرة سورية</button></div></div>
       <div class="frow" id="paySypRow" style="${payState.cur === "SYP" ? "" : "display:none"}"><label>كم ليرة انقبضت (ل.س)</label>
         <input id="paySyp" inputmode="numeric" value="${p && perfSyp(p) ? perfSyp(p) : PERFUME.syp * q}"></div>
@@ -1551,7 +1551,7 @@ function openPay(id, kind){
       ${perf ? `
       <div class="frow"><label>انقبض بـ</label><div class="chips" id="payCur">
         <button class="chip ${payState.cur === "SYP" ? "on" : ""}" data-c="SYP" onclick="payCur(this)">ليرة سورية</button>
-        <button class="chip ${payState.cur === "USD" ? "on" : ""}" data-c="USD" onclick="payCur(this)">دولار $</button></div></div>
+        ${payState.cur === "USD" ? `<button class="chip on" data-c="USD" onclick="payCur(this)">دولار $</button>` : ""}</div></div>
       <div class="frow"><label id="payAmountLbl">${payState.cur === "USD" ? "سعر البيع — المجموع ($)" : "سعر البيع — المجموع (ل.س)"}</label>
         <input id="payAmount" inputmode="decimal" value="${p ? (perfUsd(p) ? +p.usd : +p.amount) : ""}"></div>` : `
       <div class="frow time-pair">
@@ -1925,7 +1925,7 @@ function openAppt(id){
       </div></div>
     <div class="frow"><label>💰 الزبون حاسب (ل.س) — بيتجمّع من الخدمات، وعدّليه إذا في إضافة برا القائمة</label>
       <input id="apAmount" inputmode="numeric" value="${a.amount || svcTotal(a) || ""}" placeholder="مثلاً 120000" oninput="commLive()">
-      <button type="button" class="usd-link" onclick="this.style.display='none';document.getElementById('apUsdBox').style.display='block'" style="${+a.usd > 0 ? "display:none" : ""}">دفع بالدولار؟</button>
+      
       <div id="apUsdBox" style="display:${+a.usd > 0 ? "block" : "none"};margin-top:8px"><label>دفع دولار ($) — بيفوت عدولار الدرج، والحساب بالسوري فوق بيضل للنسب</label>
         <input id="apUsd" inputmode="decimal" value="${+a.usd > 0 ? +a.usd : ""}" placeholder="مثلاً 10"></div></div>
     ${commBlock(rateOf(a), crateOf(a))}
