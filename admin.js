@@ -99,6 +99,7 @@ async function loadAll(){
     fetchAllRows(() => db.from("entries").select("*").order("entry_date", { ascending: false }).order("created_at", { ascending: false }).order("id")),
     db.from("products").select("*").order("sort"),
   ]);
+  try { const r = await db.from("usd_rates").select("day,rate").order("day"); USD_HIST = r.data || []; } catch(_) { USD_HIST = []; }
   SETTINGS = {}; (st.data || []).forEach(r => SETTINGS[r.key] = r.value);
   BARBERS = b.data || []; EXPCATS = ec.data || []; PRICES = pp.data || [];
   SERVICES = sv.data || []; COFFEE = cf.data || []; ENTRIES = en.data || []; PRODUCTS = pr.data || [];
@@ -245,6 +246,39 @@ function stockCapital(){
 }
 // ===== 💵 الدولار — مربوط بسعر صرف اليوم (يتحدّث تلقائياً من السوق) =====
 const RATE = () => +(SETTINGS.usd_rate || 13000);
+let USD_HIST = [];
+// سعر الدولار بآخر الشهر (أو آخر سعر مسجّل قبله) — للأجار الشهري
+function rateForMonth(ym){
+  const end = ym + "-31"; let r = 0;
+  for (const x of USD_HIST) if (x.day <= end) r = +x.rate;
+  return r || RATE();
+}
+// 🏠⚡ المصاريف الثابتة لشهر: الأجار (السنوي ÷ 12 بسعر آخر الشهر) + الكهرباء (تقديري، إلا إذا في فاتورة كهرباء مسجّلة بالشهر)
+// أرقام بس للصافي الحقيقي — ما بتنسجل ولا بتحرّك المؤونة. الكوفي ما بيتحمّل أجار ولا كهرباء (اتفاق الشراكة)
+const FIXED_FROM = "2026-07";
+function fixedOf(ym){
+  if (ym < FIXED_FROM) return { rent: 0, elec: 0, total: 0, rentUsd: 0, elecActual: false, rate: 0 };
+  const rentUsd = +(SETTINGS.rent_usd_yearly || 11000) / 12, rate = rateForMonth(ym);
+  const rent = Math.round(rentUsd * rate);
+  const elecRows = ENTRIES.filter(e => inMonth(e, ym) && (e.type === "مصروف" || e.type === "مصروف شهري" || e.type === "مصروف ممول") && /كهرب/.test((e.detail || "") + " " + (e.note || "")));
+  const elecActual = elecRows.length > 0;
+  const elec = elecActual ? 0 : +(SETTINGS.elec_monthly || 2000000);   // الفاتورة الفعلية بتكون محسوبة بالمصاريف أصلاً
+  const other = +(SETTINGS.fixed_other_monthly || 0);
+  return { rent, elec, other, total: rent + elec + other, rentUsd, elecActual, rate };
+}
+// الصافي الحقيقي وحصص الشركاء لشهر: الحلاقة بتتحمّل الثوابت، والكوفي لحالو بنسبته
+function realOf(ym){
+  const L = ENTRIES.filter(e => inMonth(e, ym)), t = totals(L), f = fixedOf(ym);
+  const cofNet = L.filter(e => e.type === "كوفي").reduce((s, e) => s + (+e.amount || 0), 0)
+    - L.filter(e => (e.type === "مصروف" || e.type === "مصروف شهري" || e.type === "مصروف ممول") && e.detail === "مصاريف كوفي").reduce((s, e) => s + (+e.amount || 0), 0);
+  const barbReal = t.profit - cofNet - f.total, real = barbReal + cofNet;
+  const os = +(SETTINGS.owner_share || .4), ps = +(SETTINGS.partner_share || .6);
+  const cos = +(SETTINGS.coffee_owner_share || .8), cps = 1 - cos;
+  const pn = SETTINGS.partner_name || "بلال";
+  const draw = who => L.filter(e => e.type === "نقل" && e.detail === "سلفة " + who).reduce((s, e) => s + (+e.amount || 0), 0);
+  return { t, f, cofNet, barbReal, real, owner: barbReal * os + cofNet * cos, partner: barbReal * ps + cofNet * cps,
+           ownerDraw: draw("زيد"), partnerDraw: draw(pn), os, ps, cos, cps };
+}
 function fmtUSD(v){
   const u = (+v || 0) / RATE(), a = Math.abs(u);
   const s = a >= 10 ? new Intl.NumberFormat("en-US").format(Math.round(a)) : a.toFixed(1).replace(/\.0$/, "");
@@ -280,6 +314,7 @@ function renderDash(){
   const ym = dashMonth.value;
   const mE = ENTRIES.filter(e => inMonth(e, ym));
   const m = totals(mE);
+  const R = realOf(ym);
   const share = k => +(SETTINGS[k] || .5);
   const pn = SETTINGS.partner_name || "الشريك";
 
@@ -295,9 +330,13 @@ function renderDash(){
     ${m.inv - m.invExp ? kpi("🛍 بضاعة جديدة (رأس مال مشغّل)", m.inv - m.invExp) : ""}
     ${m.invExp ? kpi("🛍 شراء بضاعة (للبيع)", m.invExp, true) : ""}
     ${kpi("💼 رأس المال بالبضاعة (مخزون)", stockCapital())}
-    ${kpi("✨ صافي الربح", m.profit, false, true)}
-    ${kpi("حصة زيد (" + Math.round(share("owner_share") * 100) + "%)", m.profit * share("owner_share"))}
-    ${kpi("حصة " + pn + " (" + Math.round(share("partner_share") * 100) + "%)", m.profit * share("partner_share"))}
+    ${kpi("صافي الربح التشغيلي", m.profit)}
+    ${kpi("🏠 الأجار (" + R.f.rentUsd.toFixed(0) + "$ بالشهر)", R.f.rent, true)}
+    ${kpi(R.f.elecActual ? "⚡ الكهرباء (الفاتورة محسوبة بالمصاريف)" : "⚡ الكهرباء (تقديري)", R.f.elec, true)}
+    ${R.f.other ? kpi("مصاريف ثابتة تانية", R.f.other, true) : ""}
+    ${kpi("✨ الصافي الحقيقي (بعد الأجار والكهرباء)", R.real, false, true)}
+    ${kpi("حصة زيد (حلاقة " + Math.round(R.os * 100) + "% · كوفي " + Math.round(R.cos * 100) + "%)", R.owner - R.ownerDraw)}
+    ${kpi("حصة " + pn + " (حلاقة " + Math.round(R.ps * 100) + "% · كوفي " + Math.round(R.cps * 100) + "%)" + (R.partnerDraw ? " بعد السلف" : ""), R.partner - R.partnerDraw)}
   `;
 
   const rows = BARBERS.map(b => {
@@ -334,9 +373,9 @@ function renderDash(){
 
   const months = [...new Set(ENTRIES.map(e => e.entry_date.slice(0, 7)))].sort().reverse();
   document.getElementById("monthsStats").innerHTML = months.length
-    ? `<table><tr><th>الشهر</th><th>حلاقة</th><th>منتجات</th><th>كوفي</th><th>مصاريف</th><th>✨ الربح</th></tr>` +
-      months.map(mm => { const t = totals(ENTRIES.filter(e => inMonth(e, mm)));
-        return `<tr><td>${mm}</td><td>${fmt(t.hNet)}</td><td>${fmt(t.products)}</td><td>${fmt(t.coffee)}</td><td class="neg">${fmt(t.exp + t.invExp)}</td><td><strong>${fmt(t.profit)}</strong></td></tr>`; }).join("") + `</table>`
+    ? `<table><tr><th>الشهر</th><th>حلاقة</th><th>منتجات</th><th>كوفي</th><th>مصاريف</th><th>الربح التشغيلي</th><th>أجار وكهرباء</th><th>✨ الصافي الحقيقي</th></tr>` +
+      months.map(mm => { const t = totals(ENTRIES.filter(e => inMonth(e, mm))), f = fixedOf(mm);
+        return `<tr><td>${mm}</td><td>${fmt(t.hNet)}</td><td>${fmt(t.products)}</td><td>${fmt(t.coffee)}</td><td class="neg">${fmt(t.exp + t.invExp)}</td><td>${fmt(t.profit)}</td><td class="neg">${f.total ? fmt(f.total) : "—"}</td><td><strong>${fmt(t.profit - f.total)}</strong></td></tr>`; }).join("") + `</table>`
     : `<div class="empty">لسا ما في بيانات</div>`;
 
   renderRent(usdBy(RENT_ACC));
@@ -864,6 +903,16 @@ function renderSettings(){
       <div class="field"><label>حصة زيد</label><input class="cell" style="border:1px solid var(--line)" id="shOwner" type="number" step="0.05" value="${SETTINGS.owner_share || .5}"></div>
       <div class="field"><label>حصة ${SETTINGS.partner_name || "الشريك"}</label><input class="cell" style="border:1px solid var(--line)" id="shPartner" type="number" step="0.05" value="${SETTINGS.partner_share || .5}"></div>
       <button class="mini" onclick="saveShares()">حفظ النسب</button>
+    </div>
+    <div style="border-top:1px solid var(--line);margin:18px 0 14px"></div>
+    <h2 style="font-size:.98rem">🏠⚡ المصاريف الثابتة (للصافي الحقيقي)</h2>
+    <p class="muted" style="margin:-6px 0 12px">أرقام بس للحساب — ما بتنسجل ولا بتنقل شي للمؤونة. الأجار بينقسم على 12 بسعر آخر كل شهر، والكهرباء تقديري لحد ما تنسجل الفاتورة. الحلاقة بتتحمّلهم، والكوفي لا.</p>
+    <div class="form-grid">
+      <div class="field"><label>الأجار السنوي ($)</label><input class="cell" style="border:1px solid var(--line)" id="fxRent" type="number" value="${SETTINGS.rent_usd_yearly || 11000}"></div>
+      <div class="field"><label>الكهرباء بالشهر (ليرة قديمة)</label><input class="cell" style="border:1px solid var(--line)" id="fxElec" type="number" value="${SETTINGS.elec_monthly || 2000000}"></div>
+      <div class="field"><label>مصاريف ثابتة تانية بالشهر</label><input class="cell" style="border:1px solid var(--line)" id="fxOther" type="number" value="${SETTINGS.fixed_other_monthly || 0}"></div>
+      <div class="field"><label>حصة زيد من الكوفي (0.8 = 80%)</label><input class="cell" style="border:1px solid var(--line)" id="fxCof" type="number" step="0.05" value="${SETTINGS.coffee_owner_share || .8}"></div>
+      <button class="mini" onclick="saveFixed()">حفظ المصاريف الثابتة</button>
     </div>`;
   const shopBox = document.getElementById("shopBox");
   if (shopBox) shopBox.innerHTML = `
@@ -951,6 +1000,12 @@ async function saveShares(){
   if (Math.abs(o + p - 1) > .001) return toast("⚠ مجموع النسب لازم يساوي 1");
   await db.from("settings").upsert([{ key: "owner_share", value: String(o) }, { key: "partner_share", value: String(p) }]);
   await loadAll(); renderDash(); toast("انحفظت النسب ✓");
+}
+async function saveFixed(){
+  const v = id => String(+document.getElementById(id).value || 0);
+  await db.from("settings").upsert([{ key: "rent_usd_yearly", value: v("fxRent") }, { key: "elec_monthly", value: v("fxElec") },
+    { key: "fixed_other_monthly", value: v("fxOther") }, { key: "coffee_owner_share", value: v("fxCof") }]);
+  await loadAll(); renderDash(); toast("انحفظت المصاريف الثابتة ✓");
 }
 async function saveShopInfo(){
   await db.from("settings").upsert([
